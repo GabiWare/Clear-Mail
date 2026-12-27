@@ -58,7 +58,7 @@ namespace TriMail
                 Title = "Mode d'emploi", Owner = Win, Icon = Win.Icon, Background = Win.Background, Foreground = Win.Foreground, FontFamily = Win.FontFamily, FontSize = Win.FontSize, UseLayoutRounding = true, SnapsToDevicePixels = true,
                 Resources = Win.Resources, Content = grid, Width = Math.Min(960 * z.Value.M11, wa.Width), Height = Math.Min(660 * z.Value.M11, wa.Height), MinWidth = 720, MinHeight = 480, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false
             };
-            TextOptions.SetTextFormattingMode(guide, TextOptions.GetTextFormattingMode(Win));
+            Sharp(guide);
             guide.SourceInitialized += (o, e) => TitleBar((Window)o); guide.Closed += (o, e) => { guide = null; Win.Activate(); }; guide.PreviewKeyDown += (o, e) => { if (e.Key == Key.Escape) ((Window)o).Close(); };
             ((RadioButton)menu.Children[0]).IsChecked = true; guide.Show();
         }

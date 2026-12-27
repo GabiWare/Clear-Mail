@@ -77,17 +77,19 @@ namespace TriMail
                     progress.Report("Nettoyage de " + a.Email + "…");
                     // Un mois suffit pour un passage quotidien, et limite l'effet d'une erreur.
                     var scan = Engine.Scan(a, store.D, 1, new Quiet<ScanProgress>(), ct, a.IsDemo ? null : cacheRoot);
-                    var items = scan.Items.Where(i => Sure(i) && !store.D.Handled.ContainsKey(Store.Key(a, i))).ToList();
+                    Engine.BlockLate(scan, store, a); var sweep = new HashSet<MailItem>(store.D.Prefs.Quiet ? scan.Items.Where(i => Leftover.Sweep(i, store.D)) : new MailItem[0]);
+                    var items = scan.Items.Where(i => (sweep.Contains(i) || Sure(i)) && !store.D.Handled.ContainsKey(Store.Key(a, i))).ToList();
+                    foreach (var i in items.Where(sweep.Contains)) { i.Action = MailAction.Trash; i.Selected = true; }
                     if (items.Count == 0) continue;
                     int t = items.Count(i => i.Action == MailAction.Trash), j = items.Count(i => i.Action == MailAction.Junk);
                     Engine.Apply(a, scan, items, store, new Quiet<double>(), ct, null, "auto");
                     rep.Trash += t; rep.Junk += j; rep.Inbox += items.Count - t - j;
                 }
-                catch (MailException e) { rep.Errors.Add(a.Email + " : " + e.Message); }
+                catch (MailException e) { Log.Error("Nettoyage quotidien", e); rep.Errors.Add(a.Email + " : " + e.Message); }
             }
             var s = store.D.Auto;
             s.Baseline = s.LastRun = DateTime.UtcNow; s.LastText = rep.Text; s.LastFailed = rep.Errors.Count > 0;
-            store.Forget(); store.Save();
+            store.Forget(); store.Save(); Log.Note("Nettoyage quotidien : corbeille " + rep.Trash + ", indésirables " + rep.Junk + ", réception " + rep.Inbox + ", erreurs " + rep.Errors.Count);
             return rep;
         }
 
@@ -103,7 +105,7 @@ namespace TriMail
                 bool _; using (new Mutex(true, mutexName + "-auto", out _))
                 {
                     var store = new Store(Path.Combine(dir, "reglages.json"));
-                    if (store.Warning != null || !store.D.Auto.Due(DateTime.Now) || store.D.Accounts.Count == 0) return;
+                    Log.Hide(store.D.Accounts); if (store.Warning != null || !store.D.Auto.Due(DateTime.Now) || store.D.Accounts.Count == 0) return;
                     Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal;
                     rep = System.Threading.Tasks.Task.Run(() => Run(store.D.Accounts, store, Path.Combine(dir, "cache"), new Quiet<string>(), CancellationToken.None)).GetAwaiter().GetResult();
                     notify = store.D.Auto.Notify;

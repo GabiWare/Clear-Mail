@@ -316,7 +316,7 @@ namespace TriMail
 
             // ---- Decision
             DateTime left;
-            if (ctx.Unsubscribed.TryGetValue(from.Email, out left) && date > left.AddDays(10))
+            if (ctx.Unsubscribed.TryGetValue(from.Email, out left) && date > left.AddDays(Followed.Grace))
             { v.Promo += 4; v.Reasons.Insert(0, "Continue d'écrire malgré ton désabonnement"); }
 
             if (v.Phish >= (folder == FolderRole.Junk ? 4 : 6)) v.Category = Category.Phishing;

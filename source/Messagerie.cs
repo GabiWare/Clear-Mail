@@ -30,6 +30,7 @@ namespace TriMail
         public bool Flagged { get { return flagged; } set { flagged = value; Changed("Flagged"); } }
         void Changed(string n) { var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs(n)); }
         public string Who { get { return Outbound ? "À : " + (ToLabel.Length > 0 ? ToLabel : "(personne)") : From.Name.Length > 0 ? From.Name : From.Email.Length > 0 ? From.Email : "(inconnu)"; } }
+        public object Face { get { return Look.Of(Outbound ? "" : From.Email, Outbound ? ToLabel : From.Name, Outbound ? Genuine.Unknown : Look.Recall(MessageId)); } }
         public string Title { get { return Subject.Length > 0 ? Subject : "(sans objet)"; } }
         public string DateLabel { get { return Date == DateTime.MinValue ? "" : Date.Date == DateTime.Today ? Date.ToString("HH:mm") : Date.Year == DateTime.Now.Year ? Date.ToString("d MMM") : Date.ToString("d MMM yyyy"); } }
     }
@@ -310,16 +311,26 @@ namespace TriMail
                     Func<List<Address>, string> line = l => string.Join("; ", l.Select(a => a.Email));
                     mail.To = line(m.To); mail.CC = line(m.Cc); mail.BCC = line(m.Bcc); mail.Subject = m.Subject; mail.HTMLBody = m.Html;
                     // Pieces jointes reprises du message d'origine : on enleve celles que tu as retirees.
-                    dynamic files = Call(() => mail.Attachments); var kept = m.Files.Where(f => f.Path == null && !f.Inline).Select(f => f.Name).ToList();
+                    dynamic files = Call(() => mail.Attachments); var kept = m.Files.Where(f => f.Path == null && !f.Inline).Select(f => f.Name).ToList(); var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     for (int i = (int)Call(() => files.Count); i >= 1; i--)
                     {
                         int k = i; dynamic f = Call(() => files.Item(k)); var name = Text(Maybe(() => f.FileName)); var cid = Prop(f, PrCid) as string ?? "";
                         bool inText = cid.Length > 0 && m.Html.IndexOf("cid:" + cid, StringComparison.OrdinalIgnoreCase) >= 0;
-                        if (!inText && !kept.Remove(name)) Call(() => { f.Delete(); return null; });
+                        if (inText) have.Add(cid); if (!inText && !kept.Remove(name)) Call(() => { f.Delete(); return null; });
                         Free((object)f);
                     }
                     if (kept.Count > 0) throw new MailException("Outlook n'a pas repris « " + kept[0] + " ». Enregistre ce fichier, puis joins-le toi-même.");
                     foreach (var f in m.Files.Where(x => x.Path != null)) Free((object)Call(() => files.Add(f.Path)));
+                    foreach (var f in m.Files.Where(x => x.Inline && x.Data != null && x.Path == null && !have.Contains(x.Cid)))
+                    {
+                        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "clearmail-" + Guid.NewGuid().ToString("N")); System.IO.Directory.CreateDirectory(dir);
+                        try
+                        {
+                            var at = System.IO.Path.Combine(dir, Attachment.Clean(f.Name)); System.IO.File.WriteAllBytes(at, f.Data); dynamic pic = Call(() => files.Add(at)), pa = Call(() => pic.PropertyAccessor);
+                            Call(() => { pa.SetProperty(PrCid, f.Cid); pa.SetProperty(Tag + "7FFE000B", true); return null; }); Free((object)pa); Free((object)pic);
+                        }
+                        finally { try { System.IO.Directory.Delete(dir, true); } catch (System.IO.IOException) { } }
+                    }
                     Free((object)files);
                     ((object)mail).GetType().InvokeMember("SendUsingAccount", System.Reflection.BindingFlags.SetProperty, null, (object)mail, new object[] { (object)acc });
                     dynamic used = Call(() => mail.SendUsingAccount);
@@ -464,6 +475,23 @@ namespace TriMail
             if (pics.Count > 0) body = Multi("related", new[] { body }.Concat(pics.Select(FilePart)));
             if (files.Count > 0) body = Multi("mixed", new[] { body }.Concat(files.Select(FilePart)));
             return sb.Append(body).ToString();
+        }
+
+        /// <summary>Une image posee dans le texte voyage avec le message, au lieu d'etre ecrite dedans : la plupart des messageries bloquent la seconde forme.</summary>
+        public static void Embed(Outgoing m)
+        {
+            var seen = new Dictionary<string, string>();
+            m.Html = Regex.Replace(m.Html, "src=\"data:(image/(?:png|jpeg|gif));base64,([A-Za-z0-9+/=]+)\"", x =>
+            {
+                string cid; var key = x.Groups[2].Value;
+                if (!seen.TryGetValue(key, out cid))
+                {
+                    byte[] b; try { b = Convert.FromBase64String(key); } catch (FormatException) { return x.Value; }
+                    seen[key] = cid = Guid.NewGuid().ToString("N") + "@clearmail"; var type = x.Groups[1].Value;
+                    m.Files.Add(new Attachment { Name = "image" + seen.Count + (type == "image/jpeg" ? ".jpg" : type == "image/gif" ? ".gif" : ".png"), Type = type, Cid = cid, Data = b, Size = b.Length, Inline = true });
+                }
+                return "src=\"cid:" + cid + "\"";
+            });
         }
 
         static string NewId(Account a) { return "<" + Guid.NewGuid().ToString("N") + "@" + a.Email.Split('@').Last() + ">"; }

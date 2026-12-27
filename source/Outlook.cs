@@ -460,7 +460,7 @@ namespace TriMail
                 dynamic mail = Call(() => app.CreateItem(0));
                 try
                 {
-                    mail.To = to; mail.Subject = subject; mail.Body = text;
+                    mail.To = to; mail.Subject = subject; mail.Body = text; mail.DeleteAfterSubmit = true;    // pas de trace inutile dans Envoyes
                     ((object)mail).GetType().InvokeMember("SendUsingAccount", System.Reflection.BindingFlags.SetProperty, null, (object)mail, new object[] { (object)acc });
                     dynamic used = Call(() => mail.SendUsingAccount);
                     if (used == null || !string.Equals((string)used.SmtpAddress, email, StringComparison.OrdinalIgnoreCase)) throw new MailException("Envoi annulé : Outlook aurait utilisé une autre adresse.");

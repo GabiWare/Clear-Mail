@@ -1,15 +1,15 @@
 ﻿# E80F Premiers pas
-**Connecte ton compte** dans Paramètres, onglet Comptes, ou choisis « Essayer avec une boîte fictive » pour découvrir sans risque.
+**Connecte ton compte** depuis l'accueil, ou choisis « Essayer avec une boîte fictive » pour découvrir sans risque.
 **Analyse ta boîte.** Une fois terminé, « Nettoyer » range les cas sûrs, puis te montre ceux à trancher.
-**Rien ne bouge sans ton accord**, sauf les messages des expéditeurs que tu as toi-même bloqués.
+**Rien ne bouge sans ton accord**, sauf les messages des expéditeurs bloqués et des listes que tu viens de quitter.
 ## Deux espaces
 **Nettoyage** pour trier, jeter et te désabonner. **Courrier** pour lire et écrire tes mails.
 Le logo, en haut à gauche, ramène à l'accueil. Le bouton en haut à droite passe d'un espace à l'autre.
 # E77B Connecter un compte
-Dans **Paramètres**, onglet **Comptes**, entre ton adresse : le reste se remplit tout seul.
+Dans **Paramètres**, clique sur **Gérer mes comptes**, puis entre ton adresse : le reste se remplit tout seul. Pour déconnecter un compte, choisis-le dans la liste, en bas de la même page.
 ## Outlook, Hotmail, Live
 - Ouvre « Outlook (classic) » depuis le menu Démarrer et ajoute ton adresse. Le nouveau « Outlook » ne permet pas ce lien.
-- Dans Clear Mail, onglet Comptes des Paramètres, clique sur « Utiliser Outlook de ce PC ». Aucun mot de passe à donner.
+- Dans Clear Mail, sur la page « Ajouter un compte », clique sur « Utiliser Outlook de ce PC ». Aucun mot de passe à donner.
 Il manque de vieux mails ? Dans Outlook : Fichier, Paramètres du compte, ton compte, Modifier, puis la durée sur « Tout ».
 ## Gmail, iCloud, Yahoo, AOL
 Il faut un « mot de passe d'application ». Un bouton t'emmène sur la bonne page. Pour Gmail, la validation en deux étapes doit être active. Gmail professionnel n'est pas pris en charge.
@@ -23,10 +23,16 @@ Chaque message est dans un seul filtre :
 - **À vérifier** : cas incertains et messages utiles perdus. Rien n'est coché.
 - **À garder** : tout le reste, dont tes achats.
 ## Par expéditeur
-Un clic sur une ligne ouvre le détail à droite. Seuls les boutons utiles sont affichés. **Garder** retient aussi l'expéditeur dans tes règles. **Jeter** coche ses messages. **Se désabonner** arrête les prochains.
+Un clic sur une ligne ouvre ses messages à droite, avec leur texte. Ils ne sont pas marqués comme lus. **Garder** retient aussi l'expéditeur dans tes règles. **Jeter** coche ses messages. **Se désabonner** arrête les prochains.
 **Dossier…**, dans « À garder », crée un dossier et y range tous ses messages. Le bouton est doré pour ceux qui écrivent souvent.
+## Vrai ou faux expéditeur
+**Coche verte** : l'adresse est vérifiée. Avec le logo de la marque, quand son site en propose un.
+**Triangle rouge** : faux expéditeur probable. Ne clique sur aucun lien.
+**Sans signe** : rien ne permet de le confirmer.
+## Fiabilité
+Après une analyse, chaque famille porte un indice : plus il est haut, plus le classement est sûr. Ce n'est pas une garantie.
 ## Cocher et ranger
-Cocher veut dire jeter. Dans la Corbeille, cocher remet en réception. La case du haut prend toute la liste affichée.
+Cocher veut dire jeter. Dans la Corbeille, cocher remet en réception. La case du haut prend toute la liste affichée. **Bloquer**, en bas, ne vise que les expéditeurs cochés.
 Rien ne bouge avant **Ranger**. L'avancée s'affiche alors au centre de la fenêtre.
 Si tu corriges deux fois le même expéditeur, une règle t'est proposée.
 # E74D Corbeille
@@ -35,12 +41,14 @@ Si tu corriges deux fois le même expéditeur, une règle t'est proposée.
 Ton fournisseur vide la corbeille tout seul, souvent après 30 jours. Passé ce délai, plus d'annulation possible.
 # E711 Se désabonner
 **Se désabonner** envoie la demande officielle à chaque liste cochée. Rien n'est coché d'avance. Jamais aux arnaques : cela confirmerait que ton adresse est active.
-Si une liste refuse, **Ouvrir la page** t'emmène sur son site.
+Certaines listes demandent de terminer sur leur site : leur page s'ouvre dans ton navigateur.
 ## Bloquer
-Ne touche que l'expéditeur de la ligne. Ses messages partent ensuite tout seuls à la corbeille à chaque analyse, et tu peux annuler dans Historique.
+Le bouton d'une ligne ne touche que cet expéditeur. Celui du bas bloque toutes les lignes cochées. Leurs messages partent ensuite tout seuls à la corbeille à chaque analyse, et tu peux annuler dans Historique.
 Pour débloquer, supprime sa ligne dans **Paramètres**, onglet **Règles**. Pour ne plus jeter tout seul, coupe « Jeter les expéditeurs bloqués » dans les réglages avancés.
-## Suivi
-Montre les listes que tu as quittées. Celles qui écrivent encore après 10 jours peuvent être bloquées.
+## Historique
+Montre les listes quittées depuis moins de 7 jours. **Remettre** en renvoie une dans « À quitter », si tu n'as pas terminé sur son site.
+Celle qui écrit encore après 7 jours est bloquée toute seule, sauf si la même adresse t'envoie aussi des messages utiles.
+Pendant ces 7 jours, les confirmations et les derniers envois vont à la corbeille. Pour l'éviter, coupe « Ménage après désabonnement » dans les Paramètres.
 # E8FD Règles et historique
 **Règles**, dans Paramètres : toujours garder ou toujours jeter un expéditeur. Des conseils adaptés à ta boîte s'affichent après une analyse.
 **Historique** : annule un rangement, tant que la corbeille n'a pas été vidée.
@@ -49,7 +57,8 @@ Montre les listes que tu as quittées. Celles qui écrivent encore après 10 jou
 **Gérer** : clic droit sur un message, ou les boutons au-dessus. « Plus » permet de marquer comme lu, de suivre ou de signaler un indésirable. Ctrl ou Maj pour en choisir plusieurs. « Annuler », en bas, remet les derniers messages déplacés.
 **Supprimer** met à la corbeille. Depuis la corbeille, c'est définitif.
 **Écrire** : pièces jointes jusqu'à 25 Mo, copie visible ou cachée, brouillons. Un message envoyé ne s'annule pas.
-**Signatures** : crée-en plusieurs et choisis celle qui s'ajoute à chaque nouveau message.
+**Signatures** : crée-en plusieurs et choisis celle qui s'ajoute à chaque nouveau message. Tu peux y mettre une image et régler la taille du texte.
+**Mention antivirus** : l'antivirus de Windows vérifie ton message et ses pièces jointes avant l'envoi. Si rien n'est trouvé, une ligne l'indique à ton destinataire. Elle dit seulement que le contrôle a été fait chez toi.
 # E8B7 Dossiers
 **Nouveau dossier**, sous la liste, crée un dossier ou un sous-dossier : choisis où le mettre avec « Dans ».
 **Classer**, au-dessus d'un message, le range dans un dossier ou un sous-dossier. Tu peux aussi en créer un au passage.
@@ -62,9 +71,14 @@ Analyse seulement ce dossier. Rien ne bouge avant « Ranger ».
 # E713 Paramètres
 **Nettoyage automatique** : un passage par jour, même logiciel fermé, si ta session est ouverte. Il range seulement les cas sûrs du dernier mois.
 Tu y règles aussi la période proposée, la taille du texte et la vue de la page Tri. **Réglages avancés** montre la copie de tes règles, tes données et la remise à zéro.
+## Mises à jour
+Clear Mail en cherche une sur GitHub à chaque ouverture. Rien ne s'installe sans ton accord, et tes données ne changent pas.
+## En cas de souci
+Clique sur **Rapport** : un fichier se crée sur ton Bureau, avec les dernières actions, les erreurs et les réglages. Les adresses, les objets et les liens y sont masqués. Envoie-le en expliquant ce que tu faisais.
 ## Déplacer ou supprimer le logiciel
 Déplacé : ouvre-le une fois et tout suit. Avant de le supprimer, coupe « Nettoyer chaque jour ».
 # E72E Tes données
 Tout reste sur ce PC, dans le dossier « Donnees ». Rien n'est envoyé ailleurs, sauf les mails que tu écris et les désabonnements que tu demandes.
+Clear Mail contacte aussi GitHub pour les mises à jour, et le site des marques vérifiées pour lire leur logo. Rien sur toi n'est transmis, et les deux se coupent dans les Paramètres.
 Clear Mail retient l'expéditeur, l'objet, la date et le lien de désabonnement des messages lus, jamais leur texte. Cette mémoire est chiffrée, et effacée si tu retires le compte.
 Ton mot de passe est chiffré par Windows : seule ta session, sur ce PC, peut le lire.

@@ -40,25 +40,30 @@ namespace TriMail
             AppDomain.CurrentDomain.SetData("REGEX_DEFAULT_MATCH_TIMEOUT", TimeSpan.FromSeconds(2));
             var dir = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Donnees");
             var mutex = "TriMail-" + dir.ToLowerInvariant().GetHashCode();
+            Log.FilePath = System.IO.Path.Combine(dir, "journal.txt");
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => Log.Error("arrêt brutal", e.ExceptionObject as Exception);
             if (args.Contains("--auto")) { AutoClean.Background(dir, mutex); return; }
             bool first;
-            using (new Mutex(true, mutex, out first))
+            using (var one = new Mutex(true, mutex, out first))
             {
+                // Apres une mise a jour, l'ancienne fenetre finit de se fermer.
+                if (!first && args.Contains("--maj")) try { first = one.WaitOne(30000); } catch (AbandonedMutexException) { first = true; }
                 if (!first)
                 {
                     Mutex auto; bool cleaning = Mutex.TryOpenExisting(mutex + "-auto", out auto); if (cleaning) auto.Dispose();
                     MessageBox.Show(cleaning ? "Le nettoyage quotidien est en cours. Réessaie dans un instant." : "Clear Mail est déjà ouvert.", "Clear Mail"); return;
                 }
-                var app = new Application();
-                app.DispatcherUnhandledException += (s, e) => { e.Handled = true; MessageBox.Show("Une erreur inattendue est survenue :\n\n" + e.Exception.Message, "Clear Mail"); };
-                var ui = new App(new Store(System.IO.Path.Combine(dir, "reglages.json"))); ui.WatchAuto();
+                Updater.Tidy(Exe); var app = new Application();
+                app.DispatcherUnhandledException += (s, e) => { e.Handled = true; Log.Error("erreur inattendue", e.Exception); MessageBox.Show("Une erreur inattendue est survenue :\n\n" + e.Exception.Message + "\n\nPour la signaler : Paramètres, bouton « Rapport ».", "Clear Mail"); };
+                var ui = new App(new Store(System.IO.Path.Combine(dir, "reglages.json"))); Log.Hide(ui.realStore.D.Accounts); Log.Note("Ouverture de Clear Mail " + Current + (args.Contains("--maj") ? ", après une mise à jour" : "")); if (ui.realStore.Warning != null) Log.Note("Réglages illisibles au démarrage"); app.Exit += (o, e) => Log.Note("Fermeture"); ui.WatchAuto();
                 if (args.Contains("--historique")) ui.Go("NavHist");
+                ui.Win.Loaded += async (o, e) => { ui.Greet(); await ui.CheckUpdate(false); };
                 app.Run(ui.Win);
             }
         }
 
         static readonly string CacheRoot = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Donnees", "cache");
-        static readonly string[] Locked = { "BtnClean", "Senders", "Mails", "CkAll", "CkSend", "BtnApply", "BtnDelCat", "BtnUnsub", "Follows", "BtnBlockAll", "BtnLearn", "Tips", "SeImport", "SeWipe", "BtnConnect", "AcOutlook", "BtnPreview", "BtnRule", "CbAccount", "Hist", "Accs", "Rules", "BtnAddRule", "BtnScan", "BtnDemo", "BtnAgain", "AuRun", "AuOn", "AuTime", "InCat", "InAct" };
+        static readonly string[] Locked = { "BtnClean", "Senders", "Mails", "CkAll", "CkSend", "BtnApply", "BtnDelCat", "BtnUnsub", "Follows", "BtnBlock", "BtnBlockSel", "BtnLearn", "Tips", "SeImport", "SeWipe", "BtnConnect", "AcOutlook", "BtnForget", "BtnRule", "CbAccount", "Hist", "Accs", "Rules", "BtnAddRule", "BtnScan", "BtnDemo", "BtnAgain", "AuRun", "AuOn", "AuTime", "InCat", "InAct" };
         readonly System.Windows.Threading.DispatcherTimer searchDelay = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         string sortKey = "SoDate"; bool sortDown = true;
         public readonly Window Win;
@@ -87,20 +92,20 @@ namespace TriMail
         static readonly string[][] Pages =
         {
             new[] { "NavScan", "PgScan", "Analyse" }, new[] { "NavSort", "PgSort", "Tri" }, new[] { "NavSubs", "PgSubs", "Désabonnement" }, new[] { "NavTrash", "PgSort", "Corbeille" },
-            new[] { "NavRules", "PgRules", "Paramètres" }, new[] { "NavHist", "PgHist", "Historique" }, new[] { "NavAcc", "PgAcc", "Paramètres" }, new[] { "NavSet", "PgSet", "Paramètres" }
+            new[] { "NavRules", "PgRules", "Paramètres" }, new[] { "NavHist", "PgHist", "Historique" }, new[] { "NavSet", "PgSet", "Paramètres" }
         };
 
         public App(Store s)
         {
-            realStore = store = s;
+            realStore = store = s; Look.For = Faces.For; Faces.On = s.D.Prefs.Logos; Faces.Dir = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(CacheRoot), "logos"); Faces.Reset();
             using (var r = Assembly.GetExecutingAssembly().GetManifestResourceStream("Interface.xaml")) Win = (Window)XamlReader.Load(r);
             using (var r = Assembly.GetExecutingAssembly().GetManifestResourceStream("trimail.ico")) if (r != null)
                 {
                     var ico = new IconBitmapDecoder(r, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames.OrderBy(f => f.PixelWidth).ToList(); Win.Icon = ico.Last();
-                    Btn("BtnHome2").Tag = Btn("BtnHome").Tag = ico.First(f => f.PixelWidth >= 96 || f == ico.Last()); F<Image>("HomeLogo").Source = ico.Last();
+                    F<Image>("HomeLogo").Source = (ImageSource)Win.FindResource("Envelope");
                 }
             Win.Width = Math.Min(Win.Width, SystemParameters.WorkArea.Width); Win.Height = Math.Min(Win.Height, SystemParameters.WorkArea.Height);
-            Win.SourceInitialized += (o, e) => TitleBar(Win);
+            Sharp(Win); Win.SourceInitialized += (o, e) => TitleBar(Win);
             Win.Closed += (o, e) => { if (cancel != null) cancel.Cancel(); if (demo != null) demo.Dispose(); };
             Win.Closing += (o, e) => { if (busy && MessageBox.Show(Win, "Une opération est en cours. Fermer quand même ?", "Clear Mail", MessageBoxButton.YesNo) == MessageBoxResult.No) e.Cancel = true;
                 else if (!busy && Pending && MessageBox.Show(Win, "Tes choix ne sont pas encore rangés et seront perdus. Fermer quand même ?", "Clear Mail", MessageBoxButton.YesNo) == MessageBoxResult.No) e.Cancel = true;
@@ -113,7 +118,7 @@ namespace TriMail
             Fill("InAct", new[] { C("Laisser", MailAction.None), C("Corbeille", MailAction.Trash), C("Indésirables", MailAction.Junk), C("Réception", MailAction.Inbox) });
             foreach (var n in new[] { "AcIs", "AcSs" }) Fill(n, new[] { C("SSL / TLS", Security.Ssl), C("STARTTLS", Security.StartTls) });
             Fill("AuTime", Enumerable.Range(0, 48).Select(i => C((i / 2).ToString("00") + " h " + (i % 2 * 30).ToString("00"), i * 30)).ToArray());
-            var v = Assembly.GetExecutingAssembly().GetName().Version; var ver = v.Major + "." + v.Minor + (v.Build > 0 ? "." + v.Build : ""); Btn("BtnHome2").Content = Btn("BtnHome").Content = Txt("HomeVersion").Text = "Version " + ver;
+            var ver = Number(Current); Btn("BtnHome2").Content = Btn("BtnHome").Content = Txt("HomeVersion").Text = "Version " + ver;
             Txt("Foot1").Text = Txt("Foot3").Text = Txt("Foot2").Text = "Clear Mail " + ver + "  ·  © " + DateTime.Now.Year + " GabiWare  ·  Tous droits réservés";
             new Envelopes(F<Canvas>("Flock"), Win);
             BuildSteps(0); BuildChips(); Wire(); WirePost(); RefreshAccounts(null); RefreshLists(); RefreshMails(); ApplyPrefs(); RefreshPrefs(); WirePrefs();
@@ -139,16 +144,16 @@ namespace TriMail
         void Wire()
         {
             Btn("BtnHome").Click += (o, e) => ShowHome(true);
-            Btn("HomeGo").Click += (o, e) => Go("NavAcc"); Btn("HomeClean").Click += (o, e) => Space("Body"); Btn("HomePost").Click += (o, e) => Space("Post");
+            Btn("HomeGo").Click += (o, e) => OpenLogin(); Btn("BtnBack").Click += (o, e) => LeaveLogin(); Btn("HomeClean").Click += (o, e) => Space("Body"); Btn("HomePost").Click += (o, e) => Space("Post");
             Btn("BtnReadBin").Click += async (o, e) => { Go("NavScan"); await RunScan(0); if (scan != null) Go("NavTrash"); };
-            Btn("HomeAlt").Click += async (o, e) => { if (account != null) { Go("NavAcc"); return; } StartDemo(); Go("NavScan"); await RunScan(); };
-            Btn("BtnScan").Click += async (o, e) => { if (account == null) Go("NavAcc"); else await RunScan(); };
+            Btn("HomeAlt").Click += async (o, e) => { if (account != null) { OpenLogin(); return; } StartDemo(); Go("NavScan"); await RunScan(); };
+            Btn("BtnScan").Click += async (o, e) => { if (account == null) OpenLogin(); else await RunScan(); };
             Btn("BtnDemo").Click += async (o, e) => { StartDemo(); await RunScan(); };
             Btn("BtnStop").Click += (o, e) => { if (cancel != null) cancel.Cancel(); Txt("ScanText").Text = "Arrêt en cours…"; };
             Btn("BtnClean").Click += async (o, e) => await Clean();
             Btn("BtnReview").Click += (o, e) => Go("NavSort");
             F<RadioButton>("TabGen").Checked += (o, e) => Go("NavSet"); Btn("InspClose").Click += (o, e) => { Lb("Senders").SelectedItem = null; Lb("Mails").SelectedItem = null; };
-            Btn("SeMore").Click += (o, e) => { bool on = F<Border>("SeAdvR").Visibility != Visibility.Visible; Show("SeAdvR", on); Show("SeAdvD", on); if (on) { Win.UpdateLayout(); Btn("SeMore").BringIntoView(); } Btn("SeMore").Content = on ? "Masquer les réglages avancés" : "Réglages avancés"; Btn("SeMore").Width = on ? 220 : 170; };
+            Btn("SeMore").Click += (o, e) => { bool on = F<Border>("SeAdvR").Visibility != Visibility.Visible; Show("SeAdvR", on); Show("SeAdvD", on); if (on) { Win.UpdateLayout(); Btn("SeMore").BringIntoView(); } Btn("SeMore").Content = on ? "Masquer les réglages avancés" : "Réglages avancés"; Btn("SeMore").Width = on ? 210 : 140; };
             Btn("BtnAgain").Click += (o, e) => { Show("ScanDone", false); Show("ScanStart", true); };
             Btn("DlgYes").Click += (o, e) => CloseDialog(true);
             Btn("DlgNo").Click += (o, e) => CloseDialog(false);
@@ -167,8 +172,7 @@ namespace TriMail
             {
                 var c = e.OriginalSource as CheckBox; if (c != null) { touched = true; var t = (SenderGroup)c.DataContext; t.Refresh(); TeachSender(t, t.Ticked); RefreshCounts(); return; }
                 var b = e.OriginalSource as Button; var g = b == null ? null : b.DataContext as SenderGroup; if (g == null || busy) return;
-                if ((string)b.Tag == "file") { await FileSender(g.Email, g.Name); return; }
-                if ((string)b.Tag == "keep") KeepSender(g); else if ((string)b.Tag == "toss") TossSender(g); else await LeaveSender(g);
+                await Decide((string)b.Tag, g);
             }));
             foreach (var n in new[] { "MdSender", "MdMail" }) F<RadioButton>(n).Checked += (o, e) => RefreshFilter();
             Btn("BtnSenderMails").Click += (o, e) => { var g = Lb("Senders").SelectedItem as SenderGroup; if (g == null) return; Box("Search").Text = g.Email; searchDelay.Stop(); F<RadioButton>("MdMail").IsChecked = true; };
@@ -189,22 +193,22 @@ namespace TriMail
             };
             Ck("InAlways").Click += (o, e) => Show("InScopeRow", Ck("InAlways").IsChecked == true);
             Btn("BtnRule").Click += async (o, e) => await RuleFromMessage();
-            Btn("BtnPreview").Click += async (o, e) => await Preview();
+            Lb("Recents").SelectionChanged += (o, e) => { var i = Lb("Recents").SelectedItem as MailItem; Txt("RdTitle").Text = i == null ? "" : i.Subject; F<ScrollViewer>("RdScroll").ScrollToTop(); Peek(i, "RdText"); };
+            F<DockPanel>("InsS").AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(async (o, e) => { var b = e.OriginalSource as Button; var g = Lb("Senders").SelectedItem as SenderGroup; if (b != null && b.Tag is string && g != null && !busy) await Decide((string)b.Tag, g); }));
+            Btn("BtnBlockSel").Click += async (o, e) => await Block(ToBlock());
 
             Btn("BtnLearn").Click += (o, e) => AcceptLesson();
             Btn("BtnLearnNo").Click += (o, e) => { store.Refuse(lessonFor, lesson); HideLesson(); };
 
             // Desabonnement
             foreach (var n in new[] { "TbLeave", "TbFollow" }) F<RadioButton>(n).Checked += (o, e) => { Show("PnLeave", F<RadioButton>("TbLeave").IsChecked == true); Show("PnFollow", F<RadioButton>("TbFollow").IsChecked == true); };
-            Lb("Follows").AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(async (o, e) => { var b = e.OriginalSource as Button; if (b != null) { var f = (Followed)b.DataContext; await Block(f.Email, f.Name); } }));
-            Btn("BtnBlockAll").Click += async (o, e) => await BlockAll();
+            Lb("Follows").AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(async (o, e) => { var b = e.OriginalSource as Button; if (b == null || busy) return; var f = (Followed)b.DataContext; if ((string)b.Tag == "back") PutBack(f); else await Block(f.Email, f.Name); }));
+            Btn("BtnBlock").Click += async (o, e) => await Block(ToLeave().Where(s => s.Selected).Select(s => new KeyValuePair<string, string>(s.Email, s.Name)).ToList());
             Ck("CkSubs").Click += (o, e) => { if (scan == null) return; foreach (var s in ToLeave()) s.Selected = Ck("CkSubs").IsChecked == true; RefreshSubs(); };
             Lb("Subs").AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(async (o, e) =>
             {
                 var b = e.OriginalSource as Button;
-                if (b != null && (string)b.Tag == "web") await OpenWeb((Subscription)b.DataContext);
-                if (b != null && (string)b.Tag == "block") await Block((Subscription)b.DataContext);
-                RefreshSubs();
+                if (b != null && (string)b.Tag == "web") await OpenWeb((Subscription)b.DataContext); else if (b != null && (string)b.Tag == "block") await Block((Subscription)b.DataContext); else RefreshSubs();
             }));
             Btn("BtnUnsub").Click += async (o, e) => await Unsubscribe();
 
@@ -215,7 +219,7 @@ namespace TriMail
             Btn("AuRun").Click += async (o, e) => await RunAuto(true);
 
             // Regles, historique, comptes
-            Btn("SeAcc").Click += (o, e) => Go("NavAcc"); Btn("TipScan").Click += (o, e) => Go("NavScan");
+            Btn("SeAcc").Click += (o, e) => OpenLogin(); Btn("TipScan").Click += (o, e) => Go("NavScan");
             F<ItemsControl>("Tips").AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((o, e) =>
             {
                 var b = e.OriginalSource as Button; var tip = b == null ? null : b.DataContext as RuleTip; if (tip == null || busy) return;
@@ -225,7 +229,7 @@ namespace TriMail
             Btn("BtnAddRule").Click += (o, e) => AddRule();
             Lb("Rules").AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((o, e) => { var b = e.OriginalSource as Button; if (b == null) return; var r = ((RuleView)b.DataContext).Rule; store.D.Rules.Remove(r); store.Save(); Rejudge(r); RefreshLists(); }));
             Lb("Hist").AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(async (o, e) => { var b = e.OriginalSource as Button; if (b != null) await Undo((Journal)b.DataContext); }));
-            Lb("Accs").AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(async (o, e) => { var b = e.OriginalSource as Button; if (b != null) await RemoveAccount((Account)b.DataContext); }));
+            Btn("BtnForget").Click += async (o, e) => { var a = Cb("Accs").SelectedItem as Account; if (a != null && !busy) await RemoveAccount(a); };
             Box("AcMail").TextChanged += (o, e) => FillProvider();
             Ck("AcMore").Click += (o, e) => { Show("AcAdv", Ck("AcMore").IsChecked == true); FillProvider(); };
             Show("AcOutlookBox", OutlookClient.Installed); Btn("AcOutlook").Click += async (o, e) => await ConnectOutlook(null);
@@ -299,7 +303,9 @@ namespace TriMail
             Ck("SeScan").Click += (o, e) => { realStore.D.Prefs.ScanAtStart = Ck("SeScan").IsChecked == true; SavePrefs(); };
             Ck("SeLearn").Click += (o, e) => { realStore.D.Prefs.Suggest = Ck("SeLearn").IsChecked == true; if (!realStore.D.Prefs.Suggest) HideLesson(); SavePrefs(); RefreshTips(); };
             Btn("SeFolder").Click += async (o, e) => { var d = System.IO.Path.GetDirectoryName(CacheRoot); if (System.IO.Directory.Exists(d)) Process.Start("explorer.exe", "\"" + d + "\""); else await Tell("Aucune donnée", "Le dossier sera créé quand tu connecteras un compte."); };
-            Btn("SeHelp").Click += (o, e) => OpenGuide(); Ck("SeChase").Click += (o, e) => { realStore.D.Prefs.Chase = Ck("SeChase").IsChecked == true; SavePrefs(); };
+            Btn("SeHelp").Click += (o, e) => OpenGuide(); Btn("SeNews").Click += (o, e) => OpenNews(); Btn("SeReport").Click += async (o, e) => await MakeReport(); Btn("SeUpdate").Click += async (o, e) => await CheckUpdate(true); Btn("UpGo").Click += async (o, e) => await InstallUpdate(); Btn("UpNo").Click += (o, e) => Show("UpBox", false);
+            Ck("SeQuiet").Click += (o, e) => { realStore.D.Prefs.Quiet = Ck("SeQuiet").IsChecked == true; SavePrefs(); }; Ck("SeUpdates").Click += (o, e) => { realStore.D.Prefs.Updates = Ck("SeUpdates").IsChecked == true; SavePrefs(); };
+            Ck("SeLogos").Click += (o, e) => { Faces.On = realStore.D.Prefs.Logos = Ck("SeLogos").IsChecked == true; Faces.Reset(); SavePrefs(); RefreshMails(); }; Ck("SeChase").Click += (o, e) => { realStore.D.Prefs.Chase = Ck("SeChase").IsChecked == true; SavePrefs(); };
             Btn("SeWipe").Click += async (o, e) =>
             {
                 if (!await Ask("Effacer la mémoire d'analyse ?", "Clear Mail relira toute ta boîte à la prochaine analyse, ce qui prendra plus de temps.\n\nTes mails, tes règles et ton historique ne changent pas.", "Effacer")) return;
@@ -321,7 +327,7 @@ namespace TriMail
             Btn("SeReset").Click += async (o, e) =>
             {
                 if (!await Ask("Revenir aux réglages par défaut ?", "Seuls les réglages de cette page sont concernés.\n\nTes comptes, tes règles, ton historique et le nettoyage quotidien ne changent pas.", "Remettre par défaut")) return;
-                realStore.D.Prefs = new Prefs(); SavePrefs(); RefreshPrefs();
+                realStore.D.Prefs = new Prefs(); Faces.On = true; Faces.Reset(); SavePrefs(); RefreshPrefs();
             };
         }
 
@@ -334,9 +340,9 @@ namespace TriMail
             // Jamais plus grand que ce que l'ecran peut montrer en entier.
             var wa = SystemParameters.WorkArea; double s = Math.Max(1, Math.Min(Math.Min(p.TextSize, 120) / 100.0, Math.Min(wa.Width / 1200, wa.Height / 680)));
             if (s == size) return;
-            size = s; F<Grid>("Root").LayoutTransform = s == 1 ? Transform.Identity : new ScaleTransform(s, s); TextOptions.SetTextFormattingMode(Win, s == 1 ? TextFormattingMode.Display : TextFormattingMode.Ideal);
+            size = s; F<Grid>("Root").LayoutTransform = s == 1 ? Transform.Identity : new ScaleTransform(s, s);
             Win.MinWidth = 1200 * s; Win.MinHeight = 680 * s; if (Win.WindowState != WindowState.Normal) return;
-            Win.Width = Math.Min(1320 * s, wa.Width); Win.Height = Math.Min(820 * s, wa.Height);
+            Win.Width = Math.Min(1400 * s, wa.Width); Win.Height = Math.Min(860 * s, wa.Height);
             if (Win.IsLoaded) { Win.Left = wa.Left + (wa.Width - Win.Width) / 2; Win.Top = wa.Top + (wa.Height - Win.Height) / 2; }
         }
         double size = 1;
@@ -345,17 +351,27 @@ namespace TriMail
         {
             var p = realStore.D.Prefs; bool was = loading; loading = true;
             Set("SePeriod", p.Months); Set("SeSize", p.TextSize); Set("SeView", p.ByMail); Ck("SeScan").IsChecked = p.ScanAtStart; Ck("SeLearn").IsChecked = p.Suggest; Ck("SeChase").IsChecked = p.Chase; loading = was;
-            var v = Assembly.GetExecutingAssembly().GetName().Version; Txt("SeVersion").Text = "Clear Mail " + v.Major + "." + v.Minor;
+            Ck("SeQuiet").IsChecked = p.Quiet; Ck("SeLogos").IsChecked = p.Logos; Ck("SeUpdates").IsChecked = p.Updates; Txt("SeVersion").Text = "Clear Mail " + Number(Current);
             long n = System.IO.Directory.Exists(CacheRoot) ? new System.IO.DirectoryInfo(CacheRoot).GetFiles().Sum(f => f.Length) : 0;
             Txt("SeCache").Text = n == 0 ? "Vide." : (n < 100000 ? "Moins de 0,1" : (n / 1048576.0).ToString("0.0")) + " Mo, chiffrée."; Btn("SeWipe").IsEnabled = n > 0 && !busy;
         }
 
         void Go(string nav) { F<RadioButton>(nav).IsChecked = true; ShowHome(false); }
 
+        static readonly string[] Spaces = { "Home", "Body", "Post", "Login" }; string cameFrom = "Home";
+
+        /// <summary>La connexion d'un compte occupe toute la fenetre, puis rend la main a l'espace precedent.</summary>
+        void OpenLogin()
+        {
+            if (F<Grid>("Login").Visibility == Visibility.Visible) return;
+            cameFrom = Spaces.First(x => F<Grid>(x).Visibility == Visibility.Visible); foreach (var x in Spaces) Show(x, x == "Login"); FadeIn("Login"); Show("AcErr", false); Box("AcMail").Focus();
+        }
+        void LeaveLogin() { if (busy) return; if (account == null) ShowHome(true); else Space(cameFrom); }
+
         void ShowHome(bool on)
         {
             var to = on ? "Home" : "Body"; if (F<Grid>(to).Visibility == Visibility.Visible) return;
-            foreach (var x in new[] { "Home", "Body", "Post" }) Show(x, x == to); FadeIn(on ? "HomeBox" : "Body"); if (on) Btn(account == null ? "HomeGo" : "HomeClean").Focus();
+            foreach (var x in Spaces) Show(x, x == to); FadeIn(on ? "HomeBox" : "Body"); if (on) Btn(account == null ? "HomeGo" : "HomeClean").Focus();
             // Des messages ont bouge dans l'espace Courrier : le tri affiche se met a jour.
             if (!on && stale) { stale = false; if (scan != null && !busy) { RefreshMails(); ShowSummary(); } }
         }
@@ -376,12 +392,12 @@ namespace TriMail
         /// <summary>Regles et Comptes sont des onglets de Parametres : le menu reste allume dessus.</summary>
         void SetTabs(string nav)
         {
-            bool on = nav == "NavSet" || nav == "NavRules" || nav == "NavAcc"; Show("SetTabs", on); Show("HeadMail", !on); F<RadioButton>("TabGen").IsChecked = nav == "NavSet";
+            bool on = nav == "NavSet" || nav == "NavRules"; Show("SetTabs", on); Show("HeadMail", !on); F<RadioButton>("TabGen").IsChecked = nav == "NavSet";
             System.Windows.Automation.AutomationProperties.SetItemStatus(F<RadioButton>("NavSet"), on ? "ouvert" : "");
         }
 
         /// <summary>Le detail ne prend de la place que si une ligne est choisie.</summary>
-        void SidePanel() { Show("Insp", (BySender ? Lb("Senders") : Lb("Mails")).SelectedItem != null); }
+        void SidePanel() { bool on = (BySender ? Lb("Senders") : Lb("Mails")).SelectedItem != null; Show("Insp", on); Show("SortInfo", !on); Lb("Senders").Tag = on ? "court" : null; F<ColumnDefinition>("ActCol").Width = new GridLength(on ? 0 : 276); }
 
         /// <summary>Titre de la page, suivi du dossier quand le nettoyage ne porte que sur lui.</summary>
         void Title()
@@ -407,16 +423,30 @@ namespace TriMail
         Task Tell(string title, string text) { return Ask(title, text, "Compris", false); }
         void CloseDialog(bool r) { Show("Dlg", false); var d = dialog; dialog = null; if (d != null) d.SetResult(r); }
 
+        /// <summary>Rapport technique sur le Bureau. Possible meme pendant une operation bloquee.</summary>
+        async Task MakeReport()
+        {
+            string path = null, error = null;
+            try
+            {
+                var dpi = VisualTreeHelper.GetDpi(Win); var screen = (int)Win.ActualWidth + " x " + (int)Win.ActualHeight + ", échelle " + (int)(dpi.DpiScaleX * 100) + " %, rendu " + (RenderCapability.Tier >> 16) + (busy ? ", opération en cours" : "") + (account != null && account.IsDemo ? ", boîte fictive ouverte" : "");
+                path = Report.Save(Report.Build(realStore.D, System.IO.Path.GetDirectoryName(CacheRoot), scan, screen)); Log.Note("Rapport créé");
+            }
+            catch (IOException e) { error = e.Message; } catch (UnauthorizedAccessException e) { error = e.Message; }
+            if (error != null) { await Tell("Rapport impossible", error); return; }
+            if (await Ask("Rapport prêt", "Il est sur ton Bureau :\n" + System.IO.Path.GetFileName(path) + "\n\nTes adresses et tes mails n'y figurent pas. Envoie ce fichier avec une phrase sur ce que tu faisais.", "Montrer le fichier")) Process.Start("explorer.exe", "/select,\"" + path + "\"");
+        }
+
         /// <summary>Execute un travail hors de l'interface et affiche clairement une erreur eventuelle.</summary>
         async Task<bool> Work(string failure, Func<Task> work)
         {
             if (busy) return false;
-            busy = true; string error = null;
+            busy = true; string error = null; var what = Regex.Replace(failure, " (impossible|interrompue?s?)$", ""); var watch = Stopwatch.StartNew();
             var before = Locked.ToDictionary(n => n, n => F<UIElement>(n).IsEnabled);
             foreach (var n in Locked) F<UIElement>(n).IsEnabled = false;
-            try { await work(); }
-            catch (OperationCanceledException) { error = ""; }
-            catch (Exception e) { error = e is MailException ? e.Message : e.GetType().Name + " : " + e.Message; }
+            try { await work(); Log.Note(what + " : réussi en " + watch.ElapsedMilliseconds + " ms"); }
+            catch (OperationCanceledException) { error = ""; Log.Note(what + " : arrêté après " + watch.ElapsedMilliseconds + " ms"); }
+            catch (Exception e) { Log.Error(what, e); error = e is MailException ? e.Message : e.GetType().Name + " : " + e.Message; }
             foreach (var n in Locked) F<UIElement>(n).IsEnabled = before[n];
             busy = false;
             if (!string.IsNullOrEmpty(error)) await Tell(failure, error);
@@ -501,7 +531,7 @@ namespace TriMail
         {
             if (demo == null) demo = new DemoServer();
             store = new Store(null);
-            // Une liste qui ne respecte pas le desabonnement, pour montrer le suivi.
+            // Une liste qui ne respecte pas le desabonnement, pour montrer le blocage automatique.
             store.D.Unsubscribed["hello@brieftech.example"] = DateTime.UtcNow.AddDays(-60); store.D.Unsubscribed["promo@anciennelettre.example"] = DateTime.UtcNow.AddDays(-45);
             RefreshAccounts(demo.Account());
             RefreshLists();
@@ -520,19 +550,22 @@ namespace TriMail
             cancel = null;
             Show("ScanBusy", false); Show("ScanReady", true); BuildSteps(0); Arrive("Bar");
             if (!ok) return;
-            foreach (var i in result.Items) Adopt(i);
-            HideLesson(); touched = false; chased = 0; scan = result; scanned = months; if (only == null) a.LastScan = DateTime.UtcNow; Title(); if (!a.IsDemo) store.Save();
+            HideLesson(); touched = false; chased = 0; scan = result; texts.Clear(); Look.Learn(result); late = Engine.BlockLate(result, store, a).Count;
+            foreach (var i in result.Items) Adopt(i); scanned = months; Log.Note("Analyse" + (a.IsDemo ? " (boîte fictive)" : "") + " : " + result.Items.Count + " messages, " + string.Join(", ", result.Items.GroupBy(i => i.Category).Select(g => g.Key + " " + g.Count())) + ", dossiers illisibles " + result.Skipped.Count + ", blocages automatiques " + late); if (only == null) a.LastScan = DateTime.UtcNow; Title(); if (!a.IsDemo) store.Save();
             RefreshMails(); RefreshLists(); ShowSummary(); Show("ScanStart", false); Show("ScanDone", true); UpdateChip(); await Chase();
         }
 
-        int chased;     // messages d'expediteurs bloques jetes par cette analyse
+        int chased, late;     // messages jetes et listes bloquees par cette analyse, sans question
 
         /// <summary>Un expediteur bloque ne revient plus : ses nouveaux messages partent sans nouvelle question. Annulable.</summary>
         async Task Chase()
         {
-            if (!realStore.D.Prefs.Chase) return;
-            var l = scan.Items.Where(i => i.Selected && i.Action == MailAction.Trash && i.Folder.Role != FolderRole.Trash && i.Verdict.ByRule && i.Category == Category.Promo && !i.Flagged && !store.D.Handled.ContainsKey(Store.Key(account, i))).ToList(); if (l.Count == 0) return;
-            int was = scan.Items.Count; await Tidy(l, null, null); chased = was - scan.Items.Count; ShowSummary();
+            var p = realStore.D.Prefs; var l = new List<MailItem>();
+            if (p.Chase) l.AddRange(scan.Items.Where(i => i.Selected && i.Action == MailAction.Trash && i.Folder.Role != FolderRole.Trash && i.Verdict.ByRule && i.Category == Category.Promo && !i.Flagged));
+            // Confirmations et derniers envois des listes que l'on vient de quitter.
+            if (p.Quiet) l.AddRange(scan.Items.Where(i => Leftover.Sweep(i, store.D)).Except(l).ToList());
+            l = l.Where(i => !store.D.Handled.ContainsKey(Store.Key(account, i))).ToList(); if (l.Count == 0) return;
+            int was = scan.Items.Count; await Tidy(l, MailAction.Trash, null); chased = was - scan.Items.Count; ShowSummary();
         }
 
         void ShowSummary()
@@ -541,26 +574,37 @@ namespace TriMail
             Txt("DoneTitle").Text = todo > 0 ? Labels.N(todo, "message à nettoyer", "messages à nettoyer") : ask > 0 ? Labels.N(ask, "message à vérifier", "messages à vérifier") : scope != null ? "« " + scope.Label + " » est propre" : "Ta boîte est propre";
             Btn("BtnClean").Content = todo > 0 ? "Nettoyer" : "Vérifier"; Show("BtnClean", todo > 0 || ask > 0); Show("BtnReview", todo == 0 && ask == 0);
             Txt("DoneSub").Text = Labels.N(it.Count, "message analysé", "messages analysés") + " dans " + (scope != null ? "« " + scope.Label + " »" : "") + (scope != null ? "" : Labels.N(scan.Folders.Count(f => f.Role != FolderRole.Skip && f.Role != FolderRole.Drafts && f.Role != FolderRole.Sent), "dossier", "dossiers")) + "."
-                + (scan.Skipped.Count > 0 ? " Dossiers illisibles : " + string.Join(", ", scan.Skipped) + "." : "") + (chased > 0 ? "\n" + Labels.N(chased, "message d'expéditeur bloqué mis", "messages d'expéditeurs bloqués mis") + " à la corbeille." : "");
+                + (scan.Skipped.Count > 0 ? " Dossiers illisibles : " + string.Join(", ", scan.Skipped) + "." : "") + (late > 0 ? "\n" + Labels.N(late, "liste bloquée : elle t'écrivait", "listes bloquées : elles t'écrivaient") + " encore 7 jours après ton désabonnement." : "") + (chased > 0 ? "\n" + Labels.N(chased, "message", "messages") + " d'expéditeurs bloqués ou de listes quittées à la corbeille." : "");
             var rows = F<StackPanel>("Results"); rows.Children.Clear();
-            Action<string, string, int, string, Action> row = (title, text, n, color, go) =>
+            var by2 = scan.Whole.ToLookup(i => i.From.Email, i => i.Category, StringComparer.OrdinalIgnoreCase);
+            Action<string, string, int, string, Action, IEnumerable<MailItem>> row = (title, text, n, color, go, of) =>
             {
-                var g = new DockPanel { Margin = new Thickness(20, 0, 20, 0), Height = 62 };
+                var g = new DockPanel { Margin = new Thickness(20, 9, 20, 9), MinHeight = 44 };
                 var see = new Button { Content = "Voir", Width = 80, Style = (Style)Win.FindResource("Act"), Visibility = n > 0 ? Visibility.Visible : Visibility.Hidden }; System.Windows.Automation.AutomationProperties.SetName(see, "Voir : " + title); see.Click += (o, e) => go(); DockPanel.SetDock(see, Dock.Right); g.Children.Add(see);
                 var num = new TextBlock { Text = n.ToString("N0"), FontSize = 24, FontWeight = FontWeights.SemiBold, Foreground = Br(n > 0 ? color : "#B2B2B7"), Width = 80, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 0, 20, 0), VerticalAlignment = VerticalAlignment.Center };
                 var t = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
                 t.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, FontSize = 15 });
                 t.Children.Add(new TextBlock { Text = text, Foreground = Br("#D5D5D9"), FontSize = 13, TextWrapping = TextWrapping.Wrap });
+                if (n > 0 && of != null)
+                {
+                    var w = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+                    foreach (var f in of.GroupBy(i => i.Category).OrderByDescending(x => x.Count()))
+                    {
+                        int sure = Trust.Family(f, by2); var tone = sure >= 85 ? "#7EDB9C" : sure >= 65 ? "#FFD768" : "#FFA463";
+                        var line = new TextBlock { FontSize = 12.5 }; line.Inlines.Add(new System.Windows.Documents.Run(Labels.N(f.Count(), Labels.Of(f.Key).ToLower(), Labels.Many(f.Key)) + "   ") { Foreground = Br("#D5D5D9") }); line.Inlines.Add(new System.Windows.Documents.Run("Fiabilité " + sure + " %") { Foreground = Br(tone), FontWeight = FontWeights.SemiBold });
+                        w.Children.Add(new Border { CornerRadius = new CornerRadius(9), Background = Br("#2B2B2E"), BorderBrush = Br("#434347"), BorderThickness = new Thickness(1), Padding = new Thickness(9, 3, 9, 4), Margin = new Thickness(0, 0, 6, 4), Child = line, ToolTip = "Indice calculé sur chaque message : authentification de l'expéditeur, lien de désabonnement, contenu et régularité.\nPlus il est haut, plus le classement est sûr. Ce n'est pas une garantie." });
+                    }
+                    t.Children.Add(w);
+                }
                 g.Children.Add(num); g.Children.Add(t);
                 rows.Children.Add(new Border { BorderBrush = Br("#3A3A3D"), BorderThickness = new Thickness(0, rows.Children.Count > 0 ? 1 : 0, 0, 0), Child = g });
             };
-            Func<IEnumerable<MailItem>, string> mix = l => string.Join(", ", l.GroupBy(i => i.Category).OrderByDescending(g => g.Count()).Select(g => Labels.N(g.Count(), Labels.Of(g.Key).ToLower(), Labels.Many(g.Key))));
             int back = it.Count(i => i.IsMistake && i.Selected);
-            row("À jeter", by[Bucket.Toss].Any() ? "Cas sûrs : " + mix(by[Bucket.Toss]) + "." : "Rien à jeter.", by[Bucket.Toss].Count(), "#FFD768", () => Open(Bucket.Toss));
-            row("À vérifier", ask > 0 ? "Cas incertains, laissés en place. À trancher pour " + Labels.N(who, "expéditeur", "expéditeurs") + "." : "Aucun doute.", ask, "#FFA463", () => Open(Bucket.Verify));
-            row("À garder", "Tes messages utiles et tes achats." + (back > 0 ? " Dont " + back.ToString("N0") + " à remettre en réception." : ""), by[Bucket.Keep].Count(), "#7EDB9C", () => Open(Bucket.Keep));
+            row("À jeter", by[Bucket.Toss].Any() ? "Reconnus avec certitude. Rien ne bouge avant ton accord." : "Rien à jeter.", by[Bucket.Toss].Count(), "#FFD768", () => Open(Bucket.Toss), by[Bucket.Toss]);
+            row("À vérifier", ask > 0 ? "Cas incertains, laissés en place. À trancher pour " + Labels.N(who, "expéditeur", "expéditeurs") + "." : "Aucun doute.", ask, "#FFA463", () => Open(Bucket.Verify), by[Bucket.Verify]);
+            row("À garder", "Tes messages utiles et tes achats." + (back > 0 ? " Dont " + back.ToString("N0") + " à remettre en réception." : ""), by[Bucket.Keep].Count(), "#7EDB9C", () => Open(Bucket.Keep), by[Bucket.Keep]);
             int loud = follows.Count(f => f.State == FollowState.Insists);
-            if (loud > 0) row("Désabonnements ignorés", "Ces listes t'écrivent encore. Tu peux les bloquer.", loud, "#FCA5A5", () => { F<RadioButton>("TbFollow").IsChecked = true; Go("NavSubs"); });
+            if (loud > 0) row("Désabonnements ignorés", "Elles envoient aussi des messages utiles : à toi de choisir.", loud, "#FCA5A5", () => { F<RadioButton>("TbFollow").IsChecked = true; Go("NavSubs"); }, null);
         }
 
         void Adopt(MailItem i) { Plan.Adopt(i, store.D.Tossed.Contains(Store.Key(account, i))); }
@@ -747,6 +791,7 @@ namespace TriMail
             bool bin = here == Bucket.Trash; Show("BtnApply", !bin || back > 0); int del = bin ? per[(int)Bucket.Trash] : CategoryItems().Count; Show("BtnDelCat", del > 0 || bin); Show("BtnReadBin", bin && (scan == null || scope != null) && account != null); Btn("BtnDelCat").Content = bin ? "Vider la corbeille" : DeleteLabel(del);
             Btn("BtnDelCat").ToolTip = bin ? "Efface définitivement les messages de la corbeille" : "Met à la corbeille tous les messages « " + Detail + " »"; Btn("BtnDelCat").IsEnabled = del > 0 && !busy;
             Txt("SortInfo").Text = scan == null || bin && scope != null ? "" : bin ? scanned > 0 ? "Seulement les messages de la période analysée. Pour tout voir, analyse « Toute la boîte »." : "Cocher remet en réception. Vider la corbeille efface pour de bon." : "Coche ce que tu veux jeter, puis clique sur « Ranger ». Un clic sur une ligne montre le détail.";
+            int stop = ToBlock().Count; Show("BtnBlockSel", stop > 0); Btn("BtnBlockSel").Content = "Bloquer " + Labels.N(stop, "expéditeur", "expéditeurs"); Btn("BtnBlockSel").IsEnabled = !busy;
             int shown = BySender ? senders.Count : view.Count;
             Txt("SortEmpty").Text = scan == null || bin && scope != null ? bin ? "Clear Mail doit d'abord lire ta corbeille.\nRien ne sera modifié." : "Lance une analyse pour voir le tri proposé." : shown > 0 ? "" : Box("Search").Text.Trim().Length > 0 ? "Aucun résultat dans « " + Names[here] + " »." : here == Bucket.Verify ? "Plus rien à vérifier." : bin && Detail == "Tout" ? "Ta corbeille est vide." : "Rien ici.";
             Ck("CkAll").IsChecked = view.Count > 0 && view.Cast<MailItem>().All(i => i.Selected); Ck("CkAll").IsEnabled = view.Count > 0 && !busy;
@@ -757,7 +802,37 @@ namespace TriMail
 
         void ShowSender(SenderGroup g)
         {
-            Show("BtnSenderFile", g != null && g.CanFile); Show("InsS", g != null); F<FrameworkElement>("InsS").DataContext = g; SidePanel();
+            Show("BtnSenderFile", g != null && g.CanFile); Show("BtnSBlock", g != null && g.Where != Bucket.Trash && CanBlock(g.Email)); Show("InsS", g != null); F<FrameworkElement>("InsS").DataContext = g; SidePanel();
+            Lb("Recents").ItemsSource = g == null ? null : g.Recent; if (g != null) Lb("Recents").SelectedIndex = 0; else Peek(null, "RdText");
+        }
+
+        async Task Decide(string what, SenderGroup g)
+        {
+            if (what == "file") await FileSender(g.Email, g.Name); else if (what == "keep") KeepSender(g); else if (what == "toss") TossSender(g); else if (what == "block") await Block(g.Email, g.Name); else await LeaveSender(g);
+        }
+
+        readonly Dictionary<MailItem, string> texts = new Dictionary<MailItem, string>(); readonly SemaphoreSlim reader = new SemaphoreSlim(1); int peek;
+
+        /// <summary>Texte du message choisi, sans le marquer comme lu. Un clic plus recent remplace le precedent.</summary>
+        async void Peek(MailItem i, string box)
+        {
+            int me = ++peek; var t = Txt(box); string text; if (i == null) { t.Text = ""; return; } if (texts.TryGetValue(i, out text)) { t.Text = text; return; }
+            t.Text = "Lecture…"; var a = account; await Task.Delay(120); if (me != peek) return;
+            await reader.WaitAsync();
+            try { if (me != peek) return; text = await Task.Run(() => Engine.ReadPreview(a, i)); if (texts.Count > 200) texts.Clear(); texts[i] = text; }
+            catch (Exception e) { Log.Error("Aperçu d'un message", e); text = "Lecture impossible : " + e.Message; }
+            finally { reader.Release(); }
+            if (me == peek) t.Text = text;
+        }
+
+        bool CanBlock(string email) { return email.Length > 0 && account != null && !string.Equals(email, account.Email, StringComparison.OrdinalIgnoreCase) && !store.D.Rules.Any(r => r.Category == Category.Promo && r.Matches(email)); }
+
+        /// <summary>Expediteurs des seules lignes cochees et affichees.</summary>
+        List<KeyValuePair<string, string>> ToBlock()
+        {
+            if (scan == null || view == null || Here == Bucket.Trash) return new List<KeyValuePair<string, string>>();
+            var l = BySender ? senders.Where(g => g.Ticked).Select(g => new KeyValuePair<string, string>(g.Email, g.Name)) : view.Cast<MailItem>().Where(i => i.Ticked).GroupBy(i => i.From.Email, StringComparer.OrdinalIgnoreCase).Select(g => new KeyValuePair<string, string>(g.Key, g.First().FromLabel));
+            return l.Where(x => CanBlock(x.Key)).ToList();
         }
 
         /// <summary>Met la ligne a jour sans recharger la liste : elle disparait si elle n'a plus rien a faire ici.</summary>
@@ -798,7 +873,7 @@ namespace TriMail
             if (s.CanOpen) await OpenWeb(s);
             else await Unsubscribe(new List<Subscription> { s }, toss ? "\n\nSes messages affichés ici seront cochés pour la corbeille." : "");
             if (s.Done && toss) TossSender(g); else g.Refresh();
-            if (s.Failed && !s.Done) await Tell("Désabonnement refusé", s.Status + "\n\nTu peux ouvrir leur page avec le bouton de la ligne, ou bloquer l'expéditeur dans la page Désabonnement.");
+            if (s.Failed && !s.Done) await Tell("Désabonnement refusé", s.Status + "\n\nTu peux ouvrir leur page avec le bouton de la ligne, ou bloquer l'expéditeur.");
         }
 
         // ------------------------------------------------------------ Apprentissage
@@ -846,7 +921,7 @@ namespace TriMail
             loading = true;
             Txt("InSubject").Text = i.Subject; Txt("InFrom").Text = i.From.Name; Txt("InMail").Text = i.From.Email; Txt("InFolder").Text = i.FolderLabel;
             Set("InCat", i.Category); Set("InAct", i.Action); F<ItemsControl>("InWhy").ItemsSource = i.Verdict.Reasons.Distinct().ToList();
-            Ck("InAlways").IsChecked = false; Show("InScopeRow", false); Txt("InPreview").Text = ""; Show("BtnPreview", true);
+            Ck("InAlways").IsChecked = false; Show("InScopeRow", false); Peek(i, "InPreview");
             var scopes = new List<Choice<string>> { C("Cette adresse", i.From.Email) };
             // Une regle sur @gmail.com ou @orange.fr toucherait tout le monde.
             if (i.From.Email.Length > 0 && !Classifier.IsFreeMail(i.From.Domain)) scopes.Add(C("Tout @" + Classifier.OrgDomain(i.From.Domain), "@" + Classifier.OrgDomain(i.From.Domain)));
@@ -873,31 +948,28 @@ namespace TriMail
         }
 
         /// <summary>Reapplique les regles aux seuls messages concernes : les autres gardent le choix fait a la main.</summary>
-        void Rejudge(Rule changed, string only = null)
+        void Rejudge(Rule changed, string only = null) { Reapply(e => changed != null ? changed.Matches(e) : string.Equals(e, only, StringComparison.OrdinalIgnoreCase), only == null); }
+
+        void Reapply(Func<string, bool> hits, bool all)
         {
             if (scan == null) return;
             scan.Context.Rules = store.D.Rules.ToList();
             foreach (var i in scan.Items)
             {
-                if (changed != null ? !changed.Matches(i.From.Email) : !string.Equals(i.From.Email, only, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!hits(i.From.Email)) continue;
                 bool hit = store.D.Rules.Any(r => r.Matches(i.From.Email));
                 if (hit || i.Verdict.Reasons.Any(r => r.StartsWith("Ta règle"))) { i.Set(Classifier.WithRules(i.Auto, i.From.Email, scan.Context)); Adopt(i); }
             }
-            var on = new HashSet<string>(scan.Subscriptions.Where(x => x.Selected).Select(x => x.Email));
-            var failed = scan.Subscriptions.Where(x => x.Failed && !x.Done).ToDictionary(x => x.Email, x => x.Status);
-            scan.Subscriptions = Engine.Subscriptions(scan, store.D);
-            foreach (var x in scan.Subscriptions.Where(x => failed.ContainsKey(x.Email) && !x.Blocked)) { x.Failed = true; x.Selected = false; x.Status = failed[x.Email]; }
-            foreach (var x in scan.Subscriptions.Where(x => on.Contains(x.Email) && !x.Blocked)) x.Selected = true;
-            RefreshSubs(); if (only == null) RefreshFilter();
-        }
-
-        async Task Preview()
-        {
-            var i = Lb("Mails").SelectedItem as MailItem; if (i == null) return;
-            string text = null; Btn("BtnPreview").Content = "Lecture…";
-            await Work("Lecture impossible", async () => { text = await Task.Run(() => Engine.ReadPreview(account, i)); });
-            Btn("BtnPreview").Content = "Lire le texte du message";
-            if (text != null && Lb("Mails").SelectedItem == i) { Txt("InPreview").Text = text; Show("BtnPreview", false); }
+            // Les autres listes restent telles quelles : leurs messages sont peut-etre deja ranges, et on ne les retrouverait plus.
+            Func<string, Rule> rule = e => store.D.Rules.FirstOrDefault(r => r.Matches(e)); var subs = scan.Subscriptions;
+            subs.RemoveAll(s => { if (!hits(s.Email)) return false; var r = rule(s.Email); return r != null && r.Category == Category.Essential; });
+            foreach (var s in subs.Where(s => hits(s.Email)))
+            {
+                var r = rule(s.Email); bool shut = r != null && r.Category == Category.Promo;
+                if (shut && !s.Done) { s.Blocked = true; s.Selected = s.Failed = false; s.Status = "Bloqué"; } else if (!shut && s.Blocked) { s.Blocked = false; s.Status = ""; }
+            }
+            var known = new HashSet<string>(subs.Select(s => s.Email), StringComparer.OrdinalIgnoreCase); subs.AddRange(Engine.Subscriptions(scan, store.D).Where(s => hits(s.Email) && !known.Contains(s.Email)));
+            RefreshSubs(); if (all) RefreshFilter();
         }
 
         async Task<bool> Apply(bool home = false)
@@ -944,10 +1016,10 @@ namespace TriMail
         {
             RefreshFollows(); RefreshTips(); var l = ToLeave(); Badge("NavSubs", l.Count); int n = l.Count(s => s.Selected);
             var shown = Lb("Subs").ItemsSource as List<Subscription>; if (shown == null || !shown.SequenceEqual(l)) Refill("Subs", l);
-            Btn("BtnUnsub").Content = n == 0 ? "Rien de coché" : "Me désabonner de " + Labels.N(n, "liste", "listes"); Btn("BtnUnsub").IsEnabled = n > 0 && !busy;
-            Txt("SubEmpty").Text = scan == null ? "Lance une analyse pour trouver tes abonnements." : l.Count > 0 ? "" : follows.Count > 0 ? "Plus aucune liste à quitter. Celles que tu as quittées sont dans « Suivi »." : "Aucun abonnement trouvé.";
-            int web = l.Count(s => s.CanBlock);
-            Txt("SubInfo").Text = web > 0 ? Labels.N(web, "liste", "listes") + " à finir à la main : ouvre la page, ou bloque l'expéditeur." : "";
+            Btn("BtnUnsub").Content = n == 0 ? "Rien de coché" : "Me désabonner de " + Labels.N(n, "liste", "listes"); Btn("BtnUnsub").IsEnabled = n > 0 && !busy; Show("BtnBlock", n > 0); Btn("BtnBlock").Content = "Bloquer " + Labels.N(n, "liste", "listes"); Btn("BtnBlock").IsEnabled = !busy;
+            Txt("SubEmpty").Text = scan == null ? "Lance une analyse pour trouver tes abonnements." : l.Count > 0 ? "" : follows.Count > 0 ? "Plus aucune liste à quitter. Celles que tu viens de quitter sont dans « Historique »." : "Aucun abonnement trouvé.";
+            int web = l.Count(s => s.Selected && s.CanOpen);
+            Txt("SubInfo").Text = web > 0 ? Labels.N(web, "page s'ouvrira", "pages s'ouvriront") + " dans ton navigateur pour terminer." : "";
             var can = l.Where(s => s.CanSelect).ToList(); Ck("CkSubs").IsChecked = can.Count > 0 && can.All(s => s.Selected); Ck("CkSubs").IsEnabled = can.Count > 0;
         }
 
@@ -962,23 +1034,33 @@ namespace TriMail
 
         void RefreshFollows()
         {
-            follows = scan == null ? new List<Followed>() : Engine.Follow(scan, store.D); int shut = follows.Count(f => f.State == FollowState.Blocked); follows = follows.Where(f => f.State != FollowState.Blocked).ToList(); Refill("Follows", follows);
-            int loud = follows.Count(f => f.State == FollowState.Insists), wait = follows.Count(f => f.State == FollowState.Waiting), easy = follows.Count(f => f.State == FollowState.Insists && f.Useful == 0);
+            follows = scan == null ? new List<Followed>() : Engine.Follow(scan, store.D).Where(f => f.State == FollowState.Waiting || f.State == FollowState.Insists).ToList(); Refill("Follows", follows); int loud = follows.Count(f => f.State == FollowState.Insists);
             F<RadioButton>("TbFollow").Tag = follows.Count.ToString("N0"); F<RadioButton>("TbLeave").Tag = ToLeave().Count.ToString("N0");
-            Txt("FollowEmpty").Text = scan == null ? "Lance une analyse pour voir si tes désabonnements sont respectés." : follows.Count == 0 ? shut > 0 ? "Plus rien à suivre : tu as bloqué toutes ces listes." : "Aucun désabonnement pour l'instant." : "";
-            Txt("FollowInfo").Text = follows.Count == 0 ? "" : loud > 0 ? Labels.N(loud, "liste t'écrit encore.", "listes t'écrivent encore.") : wait > 0 ? "Aucune liste en faute. " + Labels.N(wait, "est encore dans le délai", "sont encore dans le délai") + " de " + Followed.Grace + " jours." : "Toutes tes demandes sont respectées."; if (shut > 0 && follows.Count > 0) Txt("FollowInfo").Text += "  ·  " + Labels.N(shut, "bloquée, dans Règles", "bloquées, dans Règles");
-            Btn("BtnBlockAll").Content = easy == 0 ? "Rien à bloquer" : "Bloquer " + Labels.N(easy, "expéditeur", "expéditeurs"); Btn("BtnBlockAll").IsEnabled = easy > 0 && !busy; Show("BtnBlockAll", easy > 0);
+            Txt("FollowEmpty").Text = scan == null ? "Lance une analyse pour voir tes derniers désabonnements." : follows.Count == 0 ? "Aucun désabonnement ces 7 derniers jours." : "";
+            Txt("FollowInfo").Text = loud > 0 ? Labels.N(loud, "liste t'écrit encore", "listes t'écrivent encore") + ", mais envoie" + (loud > 1 ? "nt" : "") + " aussi des messages utiles : à toi de choisir." : "";
         }
 
         string Each { get { return realStore.D.Prefs.Chase ? "à chaque analyse" : "à chaque rangement"; } }
 
-        async Task BlockAll()
+        /// <summary>Annule un depart note trop vite : la liste revient dans "A quitter".</summary>
+        void PutBack(Followed f)
         {
-            var list = follows.Where(f => f.State == FollowState.Insists).ToList(); var easy = list.Where(f => f.Useful == 0).ToList(); if (easy.Count == 0) return; int left = list.Count - easy.Count;
-            if (!await Ask("Bloquer " + Labels.N(easy.Count, "expéditeur", "expéditeurs") + " ?", string.Join("\n", easy.Take(8).Select(f => "· " + f.Name)) + (easy.Count > 8 ? "\n· et " + (easy.Count - 8) + " autres" : "") + "\n\nLeurs messages iront à la corbeille " + Each + ". Tu peux les débloquer dans la page Règles."
-                + (left > 0 ? "\n\n" + Labels.N(left, "autre t'envoie aussi des messages utiles : à bloquer à part", "autres t'envoient aussi des messages utiles : à bloquer un par un") + ", si tu le souhaites." : ""), "Bloquer")) return;
-            foreach (var f in easy) { store.SetRule(f.Email, Category.Promo); Rejudge(store.D.Rules[0]); }
-            RefreshLists(); ShowSummary(); await Blocked(easy.Select(f => f.Email).ToList());
+            store.D.Unsubscribed.Remove(f.Email); store.Save(); var s = SubOf(f.Email); if (s != null) { s.Done = false; s.Status = ""; } RefreshSubs();
+            Txt("FollowInfo").Text = f.Name + (s != null ? " est de nouveau dans « À quitter »." : " reviendra dans « À quitter » à la prochaine analyse, s'il t'écrit encore.");
+        }
+
+        /// <summary>Bloque les expediteurs donnes, et aucun autre.</summary>
+        async Task Block(List<KeyValuePair<string, string>> who)
+        {
+            if (who.Count == 0 || scan == null) return; if (who.Count == 1) { await Block(who[0].Key, who[0].Value); return; }
+            var set = new HashSet<string>(who.Select(x => x.Key), StringComparer.OrdinalIgnoreCase);
+            var mixed = new HashSet<string>(scan.Whole.Where(i => set.Contains(i.From.Email) && (i.Auto.Category == Category.Essential || i.Auto.Category == Category.Purchase)).Select(i => i.From.Email), StringComparer.OrdinalIgnoreCase);
+            Func<IEnumerable<KeyValuePair<string, string>>, int, string> names = (l, max) => { var a = l.ToList(); return string.Join("\n", a.Take(max).Select(x => "· " + x.Value)) + (a.Count > max ? "\n· et " + Labels.N(a.Count - max, "autre", "autres") : ""); };
+            if (!await Ask("Bloquer ces " + who.Count + " expéditeurs ?", names(who, 8) + "\n\nLeurs messages iront à la corbeille " + Each + "."
+                + (mixed.Count > 0 ? "\n\nAttention, " + Labels.N(mixed.Count, "t'envoie", "t'envoient") + " aussi des messages utiles :\n" + names(who.Where(x => mixed.Contains(x.Key)), 5) + "\nDécoche-les pour les garder." : "")
+                + "\n\nPour les débloquer : Paramètres, onglet Règles.", "Bloquer", true, mixed.Count > 0)) return;
+            foreach (var x in who) store.SetRule(x.Key, Category.Promo);
+            Reapply(set.Contains, true); RefreshLists(); ShowSummary(); await Blocked(who.Select(x => x.Key).ToList());
         }
 
         /// <summary>Apres un blocage : ne propose de jeter que les messages de ces expediteurs. Le reste du tri ne bouge pas.</summary>
@@ -997,28 +1079,41 @@ namespace TriMail
 
         async Task Unsubscribe(List<Subscription> list, string more)
         {
-            int mails = list.Count(s => s.Method == UnsubMethod.Mail);
-            if (!await Ask("Te désabonner de " + Labels.N(list.Count, "liste", "listes") + " ?", string.Join("\n", list.Take(8).Select(s => "· " + s.Name)) + (list.Count > 8 ? "\n· et " + Labels.N(list.Count - 8, "autre", "autres") : "") + "\n\nUne demande part à chaque expéditeur. Si un site refuse, elle part par mail quand c'est possible." + (mails > 0 ? " Pour " + mails + " d'entre eux, c'est un mail envoyé depuis ton adresse." : "") + "\n\nCette étape ne s'annule pas : il faudrait te réinscrire sur leur site." + more, "Me désabonner")) return;
-            var a = account; int ok = 0, at = 0;
+            if (list.Count == 0) return; var sites = list.Where(s => s.CanOpen && !s.Failed).ToList(); var hand = sites.Take(8).ToList(); var direct = list.Except(sites).ToList(); int mails = direct.Count(s => s.Method == UnsubMethod.Mail);
+            if (!await Ask("Te désabonner de " + Labels.N(list.Count, "liste", "listes") + " ?", string.Join("\n", list.Take(8).Select(s => "· " + s.Name)) + (list.Count > 8 ? "\n· et " + Labels.N(list.Count - 8, "autre", "autres") : "") + (direct.Count > 0 ? "\n\nUne demande part à " + (sites.Count > 0 ? Labels.N(direct.Count, "expéditeur", "expéditeurs") : "chaque expéditeur") + ". Si un site refuse, elle part par mail quand c'est possible." : "") + (hand.Count > 0 ? "\n\n" + Labels.N(hand.Count, "page s'ouvrira", "pages s'ouvriront") + " dans ton navigateur : termine sur le site, sans jamais donner de mot de passe." + (sites.Count > hand.Count ? " Les " + (sites.Count - hand.Count) + " autres resteront cochées pour la suite." : "") : "") + (mails > 0 ? " Pour " + mails + " d'entre eux, c'est un mail envoyé depuis ton adresse." : "") + "\n\nCette étape ne s'annule pas : il faudrait te réinscrire sur leur site." + more, "Me désabonner")) return;
+            var a = account; int ok = 0, at = 0, open = 0; list = direct.Concat(hand).ToList();
             await Work("Désabonnement interrompu", async () =>
             {
                 foreach (var s in list)
                 {
                     Advance("SubBar", 100.0 * at++ / list.Count); Txt("SubInfo").Text = "Désabonnement… " + at + " sur " + list.Count;
                     s.Failed = false; s.Status = "En cours…"; string error = null; bool byMail = false;
+                    if (hand.Contains(s))
+                    {
+                        string url = null; try { url = await PageOf(a, s); } catch (MailException e) { Log.Error("Recherche d'une page de désabonnement", e); error = e.Message; }
+                        if (url != null) { if (!a.IsDemo) Process.Start(url); open++; MarkUnsubscribed(s, "Page ouverte"); Refill("Subs", ToLeave()); } else { s.Failed = true; s.Selected = false; s.Status = error ?? "Aucun lien trouvé"; }
+                        continue;
+                    }
                     try { byMail = await Engine.Unsubscribe(a, s); }
-                    catch (MailException e) { error = e.Message; }
-                    if (error == null) { ok++; MarkUnsubscribed(s, byMail ? "Demande envoyée" : "Désabonné"); }
+                    catch (MailException e) { Log.Error("Désabonnement (" + s.Method + ")", e); error = e.Message; }
+                    if (error == null) { ok++; MarkUnsubscribed(s, byMail ? "Demande envoyée" : "Désabonné"); Refill("Subs", ToLeave()); }
                     else { s.Failed = true; s.Selected = false; s.Status = error; }
                 }
-                if (ok > 0) store.D.History.Insert(0, new Journal { Date = DateTime.UtcNow, AccountId = a.Id, AccountEmail = a.Email, Kind = "desabonnement", Detail = "Désabonnement de " + Labels.N(ok, "liste", "listes") });
+                if (ok + open > 0) store.D.History.Insert(0, new Journal { Date = DateTime.UtcNow, AccountId = a.Id, AccountEmail = a.Email, Kind = "desabonnement", Detail = "Désabonnement de " + Labels.N(ok + open, "liste", "listes") });
                 store.Save();
             });
             Arrive("SubBar"); RefreshSubs(); RefreshLists();
-            if (ok > 0) Txt("SubInfo").Text = Labels.N(ok, "demande envoyée", "demandes envoyées") + ". À retrouver dans « Suivi ».";
+            int bad = list.Count(s => s.Failed && !s.Done); if (ok + open + bad > 0) Txt("SubInfo").Text = string.Join(", ", new[] { ok > 0 ? Labels.N(ok, "demande envoyée", "demandes envoyées") : null, open > 0 ? Labels.N(open, "page à terminer sur le site", "pages à terminer sur leur site") : null, bad > 0 ? Labels.N(bad, "refus : bloque l'expéditeur", "refus : bloque ces expéditeurs") : null }.Where(x => x != null)) + ".";
         }
 
         void MarkUnsubscribed(Subscription s, string status) { s.Done = true; s.Insists = false; s.Selected = false; s.Status = status; store.D.Unsubscribed[s.Email] = DateTime.UtcNow; store.Save(); }
+
+        /// <summary>Page de desabonnement : lien officiel, lien trouve dans le mail, ou reglages du site. Nul si rien n'est trouve.</summary>
+        async Task<string> PageOf(Account a, Subscription s)
+        {
+            if (s.Target == null) { var link = await Task.Run(() => Engine.FindUnsubLink(a, s.Samples)); if (link == null) { var p = Engine.SettingsPage(s.Email); return p == null ? null : p[0]; } s.Target = link; }
+            Uri u; return Uri.TryCreate(s.Target, UriKind.Absolute, out u) && (u.Scheme == "https" || u.Scheme == "http") ? u.AbsoluteUri : null;
+        }
 
         async Task OpenWeb(Subscription s)
         {
@@ -1052,8 +1147,9 @@ namespace TriMail
         {
             if (account.IsDemo) await Tell("Boîte fictive", "Dans une vraie boîte, la page de " + s.Name + " s'ouvrirait ici.");
             else Process.Start(url);
-            if (!s.Done && await Ask("Désabonnement terminé ?", "As-tu bien validé sur la page de " + s.Name + " ?", "Oui, c'est fait")) MarkUnsubscribed(s, "Désabonné");
-            RefreshSubs();
+            // Pas de question au retour : la liste passe dans Historique, d'ou l'on peut la remettre.
+            if (!s.Done) MarkUnsubscribed(s, "Page ouverte");
+            RefreshSubs(); Txt("SubInfo").Text = "Termine sur la page de " + s.Name + ". Pas fini ? « Remettre », dans Historique.";
         }
 
         /// <summary>Dernier recours : une regle envoie tout ce que l'expediteur ecrit a la corbeille.</summary>
@@ -1064,7 +1160,7 @@ namespace TriMail
             int useful = scan.Whole.Count(i => i.From.Email == email && (i.Auto.Category == Category.Essential || i.Auto.Category == Category.Purchase));
             if (!await Ask("Bloquer " + name + " ?", "Tous les messages de " + email + " seront classés en publicité, puis mis à la corbeille " + Each + "."
                 + (useful > 0 ? "\n\nAttention : cette adresse t'a aussi envoyé " + Labels.N(useful, "message utile", "messages utiles") + ", comme des commandes ou des documents. Ils seront concernés." : "")
-                + "\n\nL'expéditeur n'est pas prévenu. Tu peux le débloquer dans la page Règles.", "Bloquer", true, useful > 0)) return;
+                + "\n\nL'expéditeur n'est pas prévenu. Pour le débloquer : Paramètres, onglet Règles.", "Bloquer", true, useful > 0)) return;
             store.SetRule(email, Category.Promo); Rejudge(store.D.Rules[0]); RefreshLists();
             ShowSummary(); await Blocked(new List<string> { email });
         }
@@ -1127,9 +1223,9 @@ namespace TriMail
         {
             loading = true;
             var l = realStore.D.Accounts.ToList(); if (demo != null) { var d = select != null && select.IsDemo ? select : account != null && account.IsDemo ? account : null; if (d != null) l.Add(d); }
-            Cb("CbAccount").ItemsSource = l; Lb("Accs").ItemsSource = l; var a = select ?? l.FirstOrDefault(); Cb("CbAccount").SelectedItem = a;
+            Cb("CbAccount").ItemsSource = l; Cb("Accs").ItemsSource = l; var a = select ?? l.FirstOrDefault(); Cb("CbAccount").SelectedItem = a; Cb("Accs").SelectedItem = a;
             loading = false;
-            Show("CbAccount", l.Count > 0); Show("NoAccount", l.Count == 0); Show("AccEmpty", l.Count == 0); Show("BtnDemo", realStore.D.Accounts.Count == 0);
+            Show("CbAccount", l.Count > 0); Show("NoAccount", l.Count == 0); Show("AccBox", l.Count > 0); Show("BtnDemo", realStore.D.Accounts.Count == 0);
             if (a != account) { CloseDesk(); account = a; ClearScan(); }
             UpdateChip();
         }
@@ -1215,7 +1311,7 @@ namespace TriMail
                     if (a.OAuth) await MicrosoftLogin.SignIn(a, CancellationToken.None);
                     await Task.Run(() => { using (Engine.Connect(a)) { } });
                 }
-                catch (MailException e) { error = e.Message; return; }
+                catch (MailException e) { Log.Error("Connexion à un compte (" + (a.Outlook ? "Outlook" : a.ImapHost) + ")", e); error = e.Message; return; }
                 if (old != null) realStore.D.Accounts.Remove(old);
                 realStore.D.Accounts.Add(a); realStore.Save();
             });
@@ -1227,7 +1323,7 @@ namespace TriMail
 
         async Task RemoveAccount(Account a)
         {
-            if (!a.IsDemo && !await Ask("Retirer ce compte ?", a.Email + " sera oublié par Clear Mail, avec son mot de passe et ce qu'il avait mémorisé. Tes mails ne bougent pas.", "Retirer")) return;
+            if (!a.IsDemo && !await Ask("Déconnecter ce compte ?", a.Email + " sera oublié par Clear Mail, avec son mot de passe et ce qu'il avait mémorisé. Tes mails ne bougent pas.", "Déconnecter")) return;
             if (!a.IsDemo) { realStore.D.Accounts.Remove(a); realStore.Save(); HeaderCache.Forget(CacheRoot, a); } else { store = realStore; }
             CloseDesk(); account = null; RefreshAccounts(null); ClearScan(); RefreshLists();
             if (realStore.D.Accounts.Count == 0 && realStore.D.Auto.Enabled) { Ck("AuOn").IsChecked = false; await SwitchAuto(); }

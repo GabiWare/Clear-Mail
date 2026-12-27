@@ -151,7 +151,11 @@ namespace TriMail
         public bool ByMail { get; set; }         // page Tri : une ligne par message
         public bool Suggest { get; set; }        // proposer une regle apres deux corrections
         public bool Chase { get; set; }          // jeter les expediteurs bloques a chaque analyse
-        public Prefs() { TextSize = 100; Suggest = true; Chase = true; }
+        public bool Quiet { get; set; }          // jeter les confirmations et derniers envois des listes quittees
+        public bool Logos { get; set; }          // chercher le logo des expediteurs verifies sur leur site
+        public bool Updates { get; set; }        // chercher une nouvelle version au lancement
+        public bool Seal { get; set; }           // mention antivirus cochee dans le dernier message
+        public Prefs() { TextSize = 100; Suggest = true; Chase = true; Quiet = true; Logos = true; Updates = true; }
     }
 
     public class Store
@@ -161,7 +165,14 @@ namespace TriMail
             public List<Account> Accounts { get; set; }
             public List<Rule> Rules { get; set; }
             public List<Journal> History { get; set; }
-            public Dictionary<string, DateTime> Unsubscribed { get; set; }
+            Dictionary<string, DateTime> gone = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+            /// <summary>Une adresse s'ecrit parfois avec des majuscules : c'est la meme liste.</summary>
+            public Dictionary<string, DateTime> Unsubscribed { get { return gone; } set { gone = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase); if (value != null) foreach (var kv in value) { DateTime t; if (!gone.TryGetValue(kv.Key, out t) || t < kv.Value) gone[kv.Key] = kv.Value; } } }
+            /// <summary>Listes quittees dont l'adresse envoie aussi des messages utiles : jamais bloquees d'office.</summary>
+            [System.Web.Script.Serialization.ScriptIgnore] public HashSet<string> Mixed = new HashSet<string>();
+            public List<string> MixedKeys { get { return Mixed.ToList(); } set { Mixed = new HashSet<string>(value ?? new List<string>()); } }
+            /// <summary>Derniere version dont les nouveautes ont ete montrees.</summary>
+            public string SeenVersion { get; set; }
             /// <summary>Messages recents deja ranges ou laisses par choix : le nettoyage automatique n'y revient pas.</summary>
             public Dictionary<string, DateTime> Handled { get; set; }
             /// <summary>Messages utiles que l'utilisateur a choisi de jeter : ne plus proposer de les rendre.</summary>
@@ -173,7 +184,7 @@ namespace TriMail
             public List<Signature> Signatures { get; set; }
             /// <summary>Signature ajoutee d'office, par adresse.</summary>
             public Dictionary<string, string> SignOf { get; set; }
-            public Data() { Prefs = new Prefs(); Signatures = new List<Signature>(); SignOf = new Dictionary<string, string>(); Lessons = new List<Lesson>(); Accounts = new List<Account>(); Rules = new List<Rule>(); History = new List<Journal>(); Unsubscribed = new Dictionary<string, DateTime>(); Handled = new Dictionary<string, DateTime>(); Auto = new AutoSettings(); }
+            public Data() { Prefs = new Prefs(); Signatures = new List<Signature>(); SignOf = new Dictionary<string, string>(); Lessons = new List<Lesson>(); Accounts = new List<Account>(); Rules = new List<Rule>(); History = new List<Journal>(); Handled = new Dictionary<string, DateTime>(); Auto = new AutoSettings(); }
         }
 
         readonly string path; readonly object gate = new object();

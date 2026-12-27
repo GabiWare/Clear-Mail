@@ -1,0 +1,13 @@
+﻿# 2.0|27 décembre 2026
+E72C|Toujours à jour|À chaque ouverture, Clear Mail regarde si une nouvelle version existe et s'installe en un clic. Tes comptes et tes règles ne bougent pas.
+E711|Désabonnement plus simple|Une liste quittée passe tout de suite dans « Historique », pour 7 jours. Si elle t'écrit encore ensuite, elle est bloquée toute seule.
+E8F8|Bloquer un seul, ou tous|Le bouton « Bloquer » agit sur les lignes cochées, et sur rien d'autre. Il existe aussi dans Tri.
+E8A1|Lire sans quitter le tri|Clique sur un expéditeur : ses messages s'affichent à droite, avec leur texte. Ils ne sont pas marqués comme lus.
+EA18|Vrai ou faux expéditeur|Le logo de la marque et une coche verte pour un expéditeur vérifié. Un triangle rouge pour un faux probable.
+E9D9|Fiabilité affichée|Après une analyse, chaque famille de messages porte un indice : plus il est haut, plus le classement est sûr.
+E74D|Boîte de réception plus calme|Les confirmations de désabonnement et les derniers envois des listes quittées partent seuls à la corbeille.
+E83D|Mention antivirus|En écrivant un message, tu peux le faire vérifier par l'antivirus de Windows et l'indiquer à ton destinataire.
+E91B|Signature en image|Ajoute ton logo ou ta photo à ta signature, règle sa taille et celle du texte.
+E77B|Connexion simplifiée|L'ajout d'un compte a sa propre page, avec la liste de tes comptes pour les déconnecter.
+E9F9|Rapport en cas de souci|Dans les Paramètres, le bouton « Rapport » crée un fichier à transmettre. Tes adresses et tes mails n'y figurent pas.
+E8D2|Texte plus net|Les lettres sont lissées à toutes les tailles et sur tous les écrans.

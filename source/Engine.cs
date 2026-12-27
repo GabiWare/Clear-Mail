@@ -54,6 +54,7 @@ namespace TriMail
         public bool IsMistake { get { return action == MailAction.Inbox; } }
         public string FromLabel { get { return From.Name.Length > 0 ? From.Name : From.Email.Length > 0 ? From.Email : "(inconnu)"; } }
         public string FolderLabel { get { return Folder.Label; } }
+        public object Face { get { return Look.Of(From.Email, From.Name, Look.Judge(this)); } }
         public string DateLabel { get { return Date == DateTime.MinValue ? "" : Date.Year == DateTime.Now.Year ? Date.ToString("d MMM") : Date.ToString("MMM yyyy"); } }
         public string CategoryKey { get { return category.ToString(); } }
         public string CategoryLabel { get { return Labels.Of(category); } }
@@ -138,6 +139,7 @@ namespace TriMail
         public string Name { get { return Items[0].FromLabel; } }
         public string EmailLabel { get { return Email.Length > 0 ? Email : "adresse illisible"; } }
         public string CountLabel { get { return Labels.N(Items.Count, "message", "messages"); } }
+        public object Face { get { return Look.Of(Email, Items[0].From.Name, Look.Judge(Items)); } }
         public string DateLabel { get { return Items[0].DateLabel; } }
         int Checked { get { return Items.Count(i => i.Selected); } }
         /// <summary>Sous le nombre de messages : la date, ou combien sont coches quand ils ne le sont pas tous.</summary>
@@ -166,7 +168,7 @@ namespace TriMail
         public string LeaveLabel { get { var s = Sub; return s != null && s.CanOpen ? "Ouvrir la page" : "Se désabonner"; } }
         public string Mix { get { return string.Join(", ", Items.GroupBy(i => i.Category).OrderByDescending(g => g.Count()).Select(g => Labels.N(g.Count(), Labels.Of(g.Key).ToLower(), Labels.Many(g.Key)))); } }
         public string Places { get { return string.Join(", ", Items.GroupBy(i => i.FolderLabel).OrderByDescending(g => g.Count()).Select(g => g.Key)); } }
-        public List<MailItem> Recent { get { return Items.Take(8).ToList(); } }
+        public List<MailItem> Recent { get { return Items.Take(50).ToList(); } }
         public void Refresh() { var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs("")); }
 
         /// <summary>items du plus recent au plus ancien.</summary>
@@ -205,12 +207,13 @@ namespace TriMail
         public bool Done { get; set; }
         public bool Failed { get; set; }
         public bool Blocked { get; set; }
-        /// <summary>Ecrit encore plus de dix jours apres le desabonnement.</summary>
+        /// <summary>Ecrit encore plus d'une semaine apres le desabonnement.</summary>
         public bool Insists { get; set; }
-        public bool CanSelect { get { return !Done && !IsWeb; } }
+        public Genuine Truth; public object Face { get { return Look.Of(Email, Name, Truth); } }
+        public bool CanSelect { get { return !Done && !Blocked; } }
         public bool IsWeb { get { return Method == UnsubMethod.Web || Method == UnsubMethod.InMail; } }
         public bool CanOpen { get { return IsWeb || (Failed && Method == UnsubMethod.OneClick); } }
-        public bool CanBlock { get { return !Blocked && !Done && (IsWeb || Failed || Insists); } }
+        public bool CanBlock { get { return !Blocked && !Done; } }
         public string ButtonLabel { get { return Done ? "Rouvrir" : "Ouvrir la page"; } }
         public string CountLabel { get { return Labels.N(Count, "message", "messages"); } }
         public string MethodLabel { get { return Method == UnsubMethod.OneClick ? "Automatique" : Method == UnsubMethod.Mail ? "Par mail" : Method == UnsubMethod.InMail ? "Lien dans le mail" : "Page web"; } }
@@ -232,16 +235,16 @@ namespace TriMail
 
     public enum FollowState { Insists, Waiting, Quiet, Blocked }
 
-    /// <summary>Une liste quittee : tient-elle parole ? La loi lui laisse quelques jours, on en compte dix.</summary>
+    /// <summary>Une liste quittee : tient-elle parole ? On lui laisse une semaine ; ensuite, elle est bloquee.</summary>
     public class Followed
     {
         public override string ToString() { return Email; }
-        public const int Grace = 10;
+        public const int Grace = 7;
         public string Email { get; set; }
         public string Name { get; set; }
         public DateTime When, Latest;
         /// <summary>Publicites recues apres le delai, et messages utiles envoyes par la meme adresse.</summary>
-        public int Late, Early, Useful;
+        public int Late, Early, Useful; public Genuine Truth; public object Face { get { return Look.Of(Email, Name, Truth); } }
         public FollowState State;
         public string StateKey { get { return State.ToString(); } }
         public string WhenLabel { get { return When.ToLocalTime().ToString("d MMM yyyy"); } }
@@ -253,8 +256,9 @@ namespace TriMail
             get
             {
                 if (State == FollowState.Blocked) return "Bloqué";
-                if (State == FollowState.Insists) return "T'écrit encore, dernier le " + Latest.ToString("d MMM");
-                return State == FollowState.Waiting ? "Délai jusqu'au " + When.ToLocalTime().AddDays(Grace).ToString("d MMM") : "N'écrit plus";
+                if (State == FollowState.Insists) return "T'écrit encore, mais envoie aussi des messages utiles";
+                if (State == FollowState.Quiet) return "N'écrit plus";
+                int left = Math.Max(1, (int)Math.Ceiling((When.ToLocalTime().AddDays(Grace) - DateTime.Now).TotalDays)); return "Surveillé encore " + Labels.N(left, "jour", "jours");
             }
         }
     }
@@ -752,8 +756,8 @@ namespace TriMail
             {
                 UnsubInfo u; DateTime when;
                 if (!scan.Unsub.TryGetValue(g.Key, out u)) continue;
-                var s = new Subscription { Email = g.Key, Name = u.Name, Count = g.Count(), Last = u.Date, Method = u.Method, Target = u.Target, MailTarget = u.Mail };
-                if (data.Unsubscribed.TryGetValue(g.Key, out when) && u.Date <= when.AddDays(10)) { s.Done = true; s.Status = "Désabonné le " + when.ToLocalTime().ToString("d MMM"); }
+                var s = new Subscription { Email = g.Key, Name = u.Name, Count = g.Count(), Last = u.Date, Method = u.Method, Target = u.Target, MailTarget = u.Mail, Truth = Look.Judge(g) };
+                if (data.Unsubscribed.TryGetValue(g.Key, out when) && u.Date <= when.AddDays(Followed.Grace)) { s.Done = true; s.Status = "Désabonné le " + when.ToLocalTime().ToString("d MMM"); }
                 else if (data.Unsubscribed.ContainsKey(g.Key)) Insist(s);
                 // Rien n'est coche d'avance : un desabonnement ne s'annule pas.
                 list.Add(s);
@@ -763,8 +767,8 @@ namespace TriMail
             foreach (var g in scan.Items.Where(i => i.Category == Category.Promo && !i.HasUnsub && SafeToAnswer(i) && i.Verdict.AuthPass && !Classifier.IsFreeMail(i.From.Domain)).GroupBy(i => i.From.Email).Where(g => !known.Contains(g.Key)))
             {
                 DateTime when; var last = g.OrderByDescending(i => i.Date).Take(3).ToList();
-                var s = new Subscription { Email = g.Key, Name = last[0].FromLabel, Count = g.Count(), Last = last[0].Date, Method = UnsubMethod.InMail, Samples = last };
-                if (data.Unsubscribed.TryGetValue(g.Key, out when) && s.Last <= when.AddDays(10)) { s.Done = true; s.Status = "Désabonné le " + when.ToLocalTime().ToString("d MMM"); }
+                var s = new Subscription { Email = g.Key, Name = last[0].FromLabel, Count = g.Count(), Last = last[0].Date, Method = UnsubMethod.InMail, Samples = last, Truth = Look.Judge(g) };
+                if (data.Unsubscribed.TryGetValue(g.Key, out when) && s.Last <= when.AddDays(Followed.Grace)) { s.Done = true; s.Status = "Désabonné le " + when.ToLocalTime().ToString("d MMM"); }
                 else if (data.Unsubscribed.ContainsKey(g.Key)) Insist(s);
                 list.Add(s);
             }
@@ -813,11 +817,26 @@ namespace TriMail
             {
                 var mine = by[kv.Key].ToList(); var when = kv.Value.ToLocalTime(); var limit = when.AddDays(Followed.Grace);
                 var ads = mine.Where(i => i.Category == Category.Promo && i.Date > when).ToList(); int late = ads.Count(i => i.Date > limit);
-                var f = new Followed { Email = kv.Key, Name = mine.Count > 0 ? mine[0].FromLabel : kv.Key, When = kv.Value, Late = late, Early = ads.Count - late, Latest = ads.Count > 0 ? ads.Max(i => i.Date) : DateTime.MinValue, Useful = mine.Count(i => i.Auto.Category == Category.Essential || i.Auto.Category == Category.Purchase) };
+                var sub = mine.Count > 0 ? null : scan.Subscriptions.FirstOrDefault(x => string.Equals(x.Email, kv.Key, StringComparison.OrdinalIgnoreCase)); var f = new Followed { Email = kv.Key, Name = mine.Count > 0 ? mine[0].FromLabel : sub != null ? sub.Name : kv.Key, Truth = sub != null ? sub.Truth : Look.Judge(mine), When = kv.Value, Late = late, Early = ads.Count - late, Latest = ads.Count > 0 ? ads.Max(i => i.Date) : DateTime.MinValue, Useful = mine.Count(i => i.Auto.Category == Category.Essential || i.Auto.Category == Category.Purchase) };
                 f.State = data.Rules.Any(r => r.Category == Category.Promo && r.Matches(kv.Key)) ? FollowState.Blocked : late > 0 ? FollowState.Insists : DateTime.Now < limit ? FollowState.Waiting : FollowState.Quiet;
                 list.Add(f);
             }
             return list.OrderBy(f => f.State).ThenByDescending(f => f.Late + f.Early).ThenBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        }
+
+        /// <summary>
+        /// Une liste quittee qui ecrit encore apres le delai est bloquee, sans question. Jamais si la meme adresse a
+        /// envoye un message utile, meme vu dans une analyse precedente : c'est alors a l'utilisateur de choisir.
+        /// </summary>
+        public static List<Followed> BlockLate(ScanResult scan, Store store, Account a)
+        {
+            var d = store.D; var all = Follow(scan, d); foreach (var f in all.Where(f => f.Useful > 0)) d.Mixed.Add(f.Email.ToLowerInvariant());
+            var l = all.Where(f => f.State == FollowState.Insists && f.Useful == 0 && !d.Mixed.Contains(f.Email.ToLowerInvariant())).ToList(); if (l.Count == 0) return l;
+            foreach (var f in l) store.SetRule(f.Email, Category.Promo);
+            var set = new HashSet<string>(l.Select(f => f.Email), StringComparer.OrdinalIgnoreCase); scan.Context.Rules = d.Rules.ToList();
+            foreach (var i in scan.Whole.Where(i => set.Contains(i.From.Email))) i.Set(Classifier.WithRules(i.Auto, i.From.Email, scan.Context));
+            foreach (var s in scan.Subscriptions.Where(s => set.Contains(s.Email))) { s.Blocked = true; s.Selected = false; s.Status = "Bloqué"; }
+            d.History.Insert(0, new Journal { Date = DateTime.UtcNow, AccountId = a.Id, AccountEmail = a.Email, Kind = "blocage", Detail = "Bloqué après désabonnement ignoré : " + string.Join(", ", l.Take(5).Select(f => f.Name)) + (l.Count > 5 ? " et " + (l.Count - 5) + " autres" : "") }); store.Save(); return l;
         }
 
         public static bool Parse(Headers h, out UnsubMethod method, out string target)

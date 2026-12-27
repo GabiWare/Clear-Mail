@@ -281,7 +281,13 @@ namespace TriMail
             }
             Lb("WrPeople").PreviewMouseLeftButtonUp += (o, e) => PickPerson();
 
+            Ck("WrSeal").Click += (o, e) => { realStore.D.Prefs.Seal = Ck("WrSeal").IsChecked == true; realStore.Save(); };
+            WireSize("WrSize", "WrBody"); WireSize("SgSize", "SgBody");
+
             // Signatures
+            Btn("SgPic").Click += async (o, e) => { var d = new Microsoft.Win32.OpenFileDialog { Title = "Choisir une image", Filter = "Images|*.png;*.jpg;*.jpeg;*.gif;*.bmp" }; if (d.ShowDialog(Win) == true) await AddPicture(d.FileName); };
+            Btn("SgLess").Click += (o, e) => SizePicture(1 / 1.2); Btn("SgMore").Click += (o, e) => SizePicture(1.2); Rich("SgBody").TextChanged += (o, e) => ShowPicture();
+            Rich("SgBody").PreviewMouseLeftButtonDown += (o, e) => { var p = e.OriginalSource as Image; if (p != null) { picture = p; ShowPicture(); } };
             Lb("Signs").SelectionChanged += (o, e) => { if (!loading) ShowSigns(Lb("Signs").SelectedItem as Signature); };
             Btn("SgNew").Click += (o, e) => { var s = new Signature { Id = Guid.NewGuid().ToString("N"), Name = "Signature " + (store.D.Signatures.Count + 1), Html = "" }; store.D.Signatures.Add(s); if (store.D.Signatures.Count == 1 && account != null) store.D.SignOf[account.Email] = s.Id; store.Save(); ShowSigns(s); Rich("SgBody").Focus(); };
             Btn("SgSave").Click += (o, e) => SaveSign();
@@ -295,8 +301,8 @@ namespace TriMail
         async void Space(string s)
         {
             if (s != "Post") { ShowHome(s == "Home"); return; }
-            if (account == null) { Go("NavAcc"); return; }
-            bool same = desk != null && desk.Account == account; foreach (var x in new[] { "Home", "Body", "Post" }) Show(x, x == s); FadeIn(s);
+            if (account == null) { OpenLogin(); return; }
+            bool same = desk != null && desk.Account == account; foreach (var x in Spaces) Show(x, x == s); FadeIn(s);
             await OpenPost(); if (same && box != null && !desk.Busy && F<Grid>("PoList").IsVisible) await LoadBox(true, true);
         }
 
@@ -314,7 +320,7 @@ namespace TriMail
 
         public async Task OpenPost()
         {
-            if (account == null) { Go("NavAcc"); return; }
+            if (account == null) { OpenLogin(); return; }
             Txt("PoMail").Text = account.Email; Show("PoMail", Cb("CbAccount").Items.Count < 2); Show("PoAccount", Cb("CbAccount").Items.Count > 1);
             if (desk != null && desk.Account == account) { if (staleBoxes) await ReloadBoxes(box == null ? null : box.Folder.Raw); return; }
             CloseDesk(); var d = desk = new Desk(account); Pane("PoList"); ClearReading(); Txt("NoEmpty").Text = "";
@@ -327,7 +333,7 @@ namespace TriMail
         async Task<bool> Wait(string failure, string text, Func<Task> work, bool quiet = false)
         {
             string error = null; if (!quiet) { Advance("PoBar", 0); Advance("PoBar", 70); Txt("PoInfo").Text = text; }
-            try { await work(); } catch (OperationCanceledException) { error = ""; } catch (Exception e) { error = e is MailException ? e.Message : e.GetType().Name + " : " + e.Message; }
+            try { await work(); } catch (OperationCanceledException) { error = ""; } catch (Exception e) { Log.Error("Courrier : " + failure, e); error = e is MailException ? e.Message : e.GetType().Name + " : " + e.Message; }
             if (!quiet) { Arrive("PoBar"); ListInfo(); }
             if (!string.IsNullOrEmpty(error) && !quiet) await Tell(failure, error);
             return error == null;
@@ -380,11 +386,11 @@ namespace TriMail
             if (l.Count != 1) { ClearReading(); if (l.Count > 1) { Txt("ReEmpty").Text = Labels.N(l.Count, "message sélectionné", "messages sélectionnés"); Show("ReActions", true); Tools(); } return; }
             var n = l[0]; var d = desk; var b = box; Letter got = null; letter = null; reading = n; Show("Reading", false); Show("ReActions", false); Txt("ReEmpty").Text = "Ouverture…"; imagesOk = false; string error = null;
             try { got = await d.Do(c => { Engine.CheckValidity(c.Open(b.Folder.Raw, n.Seen), b.Folder.UidValidity); var x = c.Read(n.Uid); if (!n.Seen) c.Mark(new[] { n.Uid }, "\\Seen", true); return x; }); }
-            catch (OperationCanceledException) { return; } catch (MailException e) { error = e.Message; } catch (Exception e) { error = "Ce message est illisible (" + e.GetType().Name + ")."; }
+            catch (OperationCanceledException) { return; } catch (MailException e) { Log.Error("Courrier : ouverture d'un message", e); error = e.Message; } catch (Exception e) { Log.Error("Courrier : ouverture d'un message", e); error = "Ce message est illisible (" + e.GetType().Name + ")."; }
             if (error == null && !n.Seen) { n.Seen = true; if (b.Folder.Role == FolderRole.Inbox) b.Count--; }
             if (t != readTurn) return;
             if (error != null) { Txt("ReEmpty").Text = error; return; }
-            letter = got; Txt("ReEmpty").Text = ""; Txt("ReSubject").Text = n.Title; Txt("ReFrom").Text = got.From.Name.Length > 0 ? got.From.Name : got.From.Email; Txt("ReFromMail").Text = got.From.Name.Length > 0 ? got.From.Email : ""; Txt("ReDate").Text = got.Date == DateTime.MinValue ? "" : got.Date.ToString("dddd d MMMM yyyy, HH:mm");
+            letter = got; Txt("ReEmpty").Text = ""; Txt("ReSubject").Text = n.Title; F<ContentControl>("ReFace").Content = Look.Of(got.From.Email, got.From.Name, n.Outbound ? Genuine.Unknown : Look.Recall(n.MessageId)); Txt("ReFrom").Text = got.From.Name.Length > 0 ? got.From.Name : got.From.Email; Txt("ReFromMail").Text = got.From.Name.Length > 0 ? got.From.Email : ""; Txt("ReDate").Text = got.Date == DateTime.MinValue ? "" : got.Date.ToString("dddd d MMMM yyyy, HH:mm");
             Func<List<Address>, string> names = a => string.Join(", ", a.Select(x => string.Equals(x.Email, account.Email, StringComparison.OrdinalIgnoreCase) ? "moi" : x.Name.Length > 0 ? x.Name : x.Email)); var to = names(got.To) + (got.Cc.Count > 0 ? "   Cc : " + names(got.Cc) : ""); Txt("ReTo").Text = to.Length > 0 ? "À : " + to : ""; Txt("ReTo").ToolTip = Courier.Show(got.To.Concat(got.Cc));
             var files = got.Joined.ToList(); F<ItemsControl>("ReFiles").ItemsSource = files; Show("ReFiles", files.Count > 0); Render(); Show("Reading", true); Show("ReActions", true); Tools(); Rich("ReBody").ScrollToHome();
         }
@@ -523,7 +529,7 @@ namespace TriMail
             var doc = NewDoc(new Thickness(16, 14, 16, 14)); int n; if (m.Kind == LetterKind.Draft) doc.Blocks.AddRange(HtmlView.Build(m.Html, m.Files, false, null, out n)); if (doc.Blocks.Count == 0) doc.Blocks.Add(new Paragraph { Margin = new Thickness(0) }); Rich("WrBody").Document = doc;
             string id; var pick = m.Kind != LetterKind.Draft && store.D.SignOf.TryGetValue(account.Email, out id) ? store.D.Signatures.FirstOrDefault(s => s.Id == id) : null;
             loading = true; var l = new List<Choice<Signature>> { C<Signature>("Sans signature", null) }; l.AddRange(store.D.Signatures.Select(s => C(s.Name, s))); Cb("WrSign").ItemsSource = l; Cb("WrSign").SelectedItem = l.First(x => x.Value == pick); loading = false; PutSign(l.First(x => x.Value == pick));
-            Pane("PoWrite"); clean = Stamp(); WriteInfo(); if (m.To.Count == 0) Box("WrTo").Focus(); else { Rich("WrBody").CaretPosition = doc.ContentStart; Rich("WrBody").Focus(); }
+            Ck("WrSeal").IsChecked = realStore.D.Prefs.Seal; Pane("PoWrite"); clean = Stamp(); WriteInfo(); if (m.To.Count == 0) Box("WrTo").Focus(); else { Rich("WrBody").CaretPosition = doc.ContentStart; Rich("WrBody").Focus(); }
             LoadPeople();
         }
 
@@ -543,10 +549,10 @@ namespace TriMail
             WriteInfo(); if (no != null) await Tell("Fichiers trop lourds", "« " + no + " » dépasse la limite de 25 Mo par message. Envoie-le en plusieurs fois, ou par un service de partage.");
         }
 
-        Outgoing Collect()
+        Outgoing Collect(string seal = "")
         {
             var m = draft; m.To = Courier.Parse(Box("WrTo").Text); m.Cc = Courier.Parse(Box("WrCc").Text); m.Bcc = Courier.Parse(Box("WrBcc").Text); m.Subject = Box("WrSubject").Text.Trim(); bool cite = quote.Length > 0 && Ck("WrQuote").IsChecked == true;
-            m.Html = HtmlView.Write(Rich("WrBody").Document.Blocks) + (cite ? quote : ""); m.Files = joined.Concat(m.Files.Where(f => f.Inline && m.Html.IndexOf("cid:" + f.Cid, StringComparison.OrdinalIgnoreCase) >= 0)).ToList(); return m;
+            m.Html = HtmlView.Write(Rich("WrBody").Document.Blocks) + seal + (cite ? quote : ""); m.Files = joined.Concat(m.Files.Where(f => f.Inline && m.Html.IndexOf("cid:" + f.Cid, StringComparison.OrdinalIgnoreCase) >= 0)).ToList(); Courier.Embed(m); return m;
         }
 
         async Task SendLetter()
@@ -557,6 +563,14 @@ namespace TriMail
             var own = new TextRange(Rich("WrBody").Document.ContentStart, Rich("WrBody").Document.ContentEnd).Text;
             if (m.Subject.Length == 0 && !await Ask("Envoyer sans objet ?", "Ton message n'a pas d'objet. Il risque d'être moins bien repéré.", "Envoyer sans objet")) return;
             if (joined.Count == 0 && Regex.IsMatch(own, @"ci[- ]joint|pi[èe]ces? jointes?|en pj\b", RegexOptions.IgnoreCase) && !await Ask("Pièce jointe oubliée ?", "Tu parles d'une pièce jointe, mais il n'y en a pas.", "Envoyer sans")) return;
+            if (Ck("WrSeal").IsChecked == true)
+            {
+                string why = null; var got = Checkup.Unavailable; sending = true; F<Grid>("PoWrite").IsEnabled = false; Txt("WrInfo").Text = "Vérification par l'antivirus…"; var files = m.Files.ToList(); var html = m.Html;
+                try { got = await Task.Run(() => Shield.Run(html, files, out why)); } finally { sending = false; F<Grid>("PoWrite").IsEnabled = true; WriteInfo(); }
+                if (got == Checkup.Threat) { await Tell("Message non envoyé", why + "\n\nRetire le fichier concerné avant d'envoyer."); return; }
+                // La mention n'est jamais ajoutee sans un controle reussi.
+                if (got == Checkup.Clean) m = Collect(Shield.Seal(files.Count(f => !f.Inline), DateTime.Now)); else if (!await Ask("Vérification impossible", why + "\n\nLe message peut partir sans la mention antivirus.", "Envoyer sans la mention")) return;
+            }
             await Post(m, true);
         }
 
@@ -569,8 +583,8 @@ namespace TriMail
         async Task Post(Outgoing m, bool send)
         {
             var d = desk; string error = null, note = null; sending = true; F<Grid>("PoWrite").IsEnabled = false; Advance("WrBar", 5); Txt("WrInfo").Text = send ? "Envoi…" : "Enregistrement…"; var p = new Progress<double>(x => { if (sending) Advance("WrBar", x); });
-            try { await Task.Run(() => { if (send) note = Courier.Send(d, m, p); else Courier.Draft(d, m); }); } catch (OperationCanceledException) { error = "Opération interrompue."; } catch (Exception e) { error = e is MailException || e is IOException ? e.Message : e.GetType().Name + " : " + e.Message; }
-            sending = false; F<Grid>("PoWrite").IsEnabled = true; Arrive("WrBar"); WriteInfo(); if (error != null) { await Tell(send ? "Envoi impossible" : "Brouillon pas enregistré", error); return; }
+            try { await Task.Run(() => { if (send) note = Courier.Send(d, m, p); else Courier.Draft(d, m); }); } catch (OperationCanceledException) { error = "Opération interrompue."; } catch (Exception e) { Log.Error(send ? "Envoi d'un message" : "Enregistrement d'un brouillon", e); error = e is MailException || e is IOException ? e.Message : e.GetType().Name + " : " + e.Message; }
+            sending = false; F<Grid>("PoWrite").IsEnabled = true; Arrive("WrBar"); WriteInfo(); if (error == null) Log.Note((send ? "Message envoyé" : "Brouillon enregistré") + (note != null ? ", avec une réserve : " + note : "")); if (error != null) { await Tell(send ? "Envoi impossible" : "Brouillon pas enregistré", error); return; }
             CloseLetter(); if (note != null) await Tell("Message envoyé, avec une réserve", note);
             if (box != null && (box.Folder.Role == FolderRole.Drafts || box.Folder.Role == FolderRole.Sent)) await LoadBox(false); Txt("PoInfo").Text = send ? "Message envoyé." : "Brouillon enregistré.";
         }
@@ -610,6 +624,61 @@ namespace TriMail
             loading = true; Lb("Signs").ItemsSource = store.D.Signatures.ToList(); Lb("Signs").SelectedItem = s; loading = false; sign = s; Show("SgEdit", s != null); Show("SgNone", s == null); bool imap = account != null && !account.Outlook; Show("SgWho", imap); Box("SgMe").Text = account == null ? "" : account.DisplayName ?? "";
             if (s == null) return; string id; Box("SgName").Text = s.Name; Ck("SgUse").IsChecked = store.D.SignOf.TryGetValue(account.Email, out id) && id == s.Id; Txt("SgUseText").Text = "L'ajouter à chaque nouveau message de " + account.Email; Txt("SgInfo").Text = "";
             int n; var d = NewDoc(new Thickness(16, 14, 16, 14)); d.Blocks.AddRange(HtmlView.Build(s.Html ?? "", null, false, null, out n)); if (d.Blocks.Count == 0) d.Blocks.Add(new Paragraph { Margin = new Thickness(0) }); Rich("SgBody").Document = d;
+        }
+
+        static readonly double[] Sizes = { 12, 14, 16, 18, 20, 24, 28 };
+
+        /// <summary>Taille du texte selectionne, ou de celui qui va etre ecrit. La liste suit le curseur.</summary>
+        void WireSize(string list, string body)
+        {
+            Fill(list, Sizes.Select(x => C(x.ToString("0"), x)).ToArray()); Set(list, 14.0); bool follow = false; var r = Rich(body);
+            Cb(list).SelectionChanged += (o, e) => { if (follow || Cb(list).SelectedItem == null) return; r.Focus(); r.Selection.ApplyPropertyValue(TextElement.FontSizeProperty, Get<double>(list)); };
+            r.SelectionChanged += (o, e) => { var v = r.Selection.GetPropertyValue(TextElement.FontSizeProperty); follow = true; if (v is double) Set(list, Sizes.OrderBy(x => Math.Abs(x - (double)v)).First()); else Cb(list).SelectedItem = null; follow = false; };
+        }
+
+        Image picture;
+        static IEnumerable<Inline> Deep(IEnumerable<Inline> l) { return l.SelectMany(i => i is Span ? Deep(((Span)i).Inlines) : new[] { i }); }
+        static IEnumerable<Inline> Deep(IEnumerable<Block> l) { return l.SelectMany(b => b is Paragraph ? Deep(((Paragraph)b).Inlines) : b is Section ? Deep(((Section)b).Blocks) : b is List ? ((List)b).ListItems.SelectMany(x => Deep(x.Blocks)) : new Inline[0]); }
+
+        /// <summary>L'image reglee : celle cliquee, sinon la derniere ajoutee.</summary>
+        void ShowPicture()
+        {
+            var l = Deep(Rich("SgBody").Document.Blocks).OfType<InlineUIContainer>().Select(x => x.Child).OfType<Image>().ToList(); if (!l.Contains(picture)) picture = l.LastOrDefault();
+            Show("SgPicBox", picture != null); if (picture != null) Txt("SgPicText").Text = (int)picture.MaxWidth + " px";
+        }
+
+        void SizePicture(double by)
+        {
+            if (picture == null) return; double w = Math.Round(Math.Max(32, Math.Min(480, picture.MaxWidth * by))); picture.MaxWidth = w; picture.StretchDirection = StretchDirection.Both; picture.Width = w;
+            picture.Tag = Regex.Replace((string)picture.Tag, "\" (width=\"\\d+\" )?alt=", "\" width=\"" + w + "\" alt="); ShowPicture(); KeepSign();
+        }
+
+        async Task AddPicture(string path)
+        {
+            byte[] data = null; string type = null; double w = 0; string error = null;
+            try
+            {
+                await Task.Run(() =>
+                {
+                    if (new FileInfo(path).Length > 30000000) throw new IOException("L'image dépasse 30 Mo.");
+                    BitmapSource b; using (var f = File.OpenRead(path)) b = BitmapDecoder.Create(f, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad).Frames[0];
+                    // Deux fois la taille affichee : net aussi sur les ecrans haute definition, sans alourdir chaque message.
+                    if (b.PixelWidth > 640) b = new TransformedBitmap(b, new ScaleTransform(640.0 / b.PixelWidth, 640.0 / b.PixelWidth)); w = Math.Min(200, b.PixelWidth);
+                    BitmapEncoder p = new PngBitmapEncoder(); p.Frames.Add(BitmapFrame.Create(b)); using (var m = new MemoryStream()) { p.Save(m); data = m.ToArray(); type = "image/png"; }
+                    if (data.Length > 250000)
+                    {
+                        // Fond blanc sous les zones transparentes, que le JPEG ne sait pas garder.
+                        var v = new DrawingVisual(); using (var d = v.RenderOpen()) { var all = new Rect(0, 0, b.PixelWidth, b.PixelHeight); d.DrawRectangle(Brushes.White, null, all); d.DrawImage(b, all); }
+                        var t = new RenderTargetBitmap(b.PixelWidth, b.PixelHeight, 96, 96, PixelFormats.Pbgra32); t.Render(v); var j = new JpegBitmapEncoder { QualityLevel = 90 }; j.Frames.Add(BitmapFrame.Create(t)); using (var m = new MemoryStream()) { j.Save(m); if (m.Length < data.Length) { data = m.ToArray(); type = "image/jpeg"; } }
+                    }
+                });
+            }
+            catch (Exception e) { Log.Error("Image de signature", e); error = e is NotSupportedException || e is FileFormatException ? "Ce fichier n'est pas une image lisible." : e.Message; }
+            if (error != null) { await Tell("Image impossible à ajouter", error); return; }
+            int n; var made = Deep(HtmlView.Build("<img src=\"data:" + type + ";base64," + Convert.ToBase64String(data) + "\" width=\"" + (int)w + "\" alt=\"\">", null, false, null, out n)).OfType<InlineUIContainer>().FirstOrDefault(); if (made == null) { await Tell("Image impossible à ajouter", "Ce fichier n'est pas une image lisible."); return; }
+            var r = Rich("SgBody"); var img = made.Child; made.Child = null; var line = r.CaretPosition.Paragraph;
+            // Sous le texte deja ecrit, pas a cote.
+            if (line != null && new TextRange(line.ContentStart, line.ContentEnd).Text.Trim().Length > 0) r.CaretPosition = r.CaretPosition.InsertParagraphBreak(); r.CaretPosition = new InlineUIContainer(img, r.CaretPosition.GetInsertionPosition(LogicalDirection.Forward)).ElementEnd; picture = (Image)img; ShowPicture(); r.Focus(); KeepSign();
         }
 
         void KeepSign()
