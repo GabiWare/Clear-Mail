@@ -1,0 +1,134 @@
+﻿CLEAR MAIL
+==========
+
+Ce mode d'emploi est aussi dans le logiciel : Paramètres, puis « Mode d'emploi ».
+
+Double-clique sur "Clear Mail.exe". Rien à installer.
+
+Pour découvrir sans risque : "Essayer avec une boîte fictive".
+
+
+CONNECTER UN COMPTE
+-------------------
+Paramètres, onglet Comptes : entre ton adresse, le reste se remplit tout seul.
+
+Gmail, iCloud, Yahoo, AOL
+  Il faut un "mot de passe d'application". Le bouton t'emmène sur la bonne page.
+  Gmail : la validation en deux étapes doit être active.
+  Gmail professionnel (Google Workspace) : non pris en charge.
+
+Proton Mail
+  Il faut Proton Mail Bridge, réservé aux offres payantes, ouvert sur ce PC.
+  Colle le mot de passe affiché par Bridge, pas celui de Proton.
+
+Orange, Free, SFR, La Poste, Bouygues, GMX
+  Ton mot de passe de messagerie. L'accès IMAP doit être activé dans leurs réglages.
+
+Outlook, Hotmail, Live
+  1. Ouvre "Outlook (classic)" depuis le menu Démarrer et ajoute ton adresse.
+     Le nouveau "Outlook" tout court ne permet pas ce lien.
+  2. Dans Clear Mail, Paramètres, onglet Comptes : "Utiliser Outlook de ce PC".
+  Aucun mot de passe à donner. Outlook doit rester installé.
+  Outlook ne garde parfois que les mails récents sur le PC. Pour nettoyer toute la boîte :
+  Fichier > Paramètres du compte > ton compte > Modifier > durée sur "Tout".
+
+  Sans Outlook classique : coche "Réglages des serveurs" et entre un "ID d'application"
+  créé sur entra.microsoft.com (application publique, redirection http://localhost).
+
+
+DEUX ESPACES
+------------
+L'accueil te laisse choisir : Nettoyage (trier, jeter, se désabonner) ou Courrier (lire, écrire).
+Clique sur le logo, en haut à gauche, pour y revenir et changer de compte.
+Un bouton en haut à droite passe directement de l'un à l'autre.
+
+
+ESPACE COURRIER
+---------------
+Clic droit sur un dossier : le nettoyer, tout marquer comme lu, le vider, créer un dossier
+ou un sous-dossier, le renommer, le déplacer ou le supprimer. Les dossiers de base (Réception,
+Envoyés, Corbeille…) ne se renomment pas et ne se suppriment pas.
+Supprimer un dossier envoie ses messages à la corbeille ; « Annuler » recrée le dossier.
+Le balai à droite d'un dossier analyse seulement celui-ci. Rien ne bouge avant « Ranger ».
+"Nouveau dossier", sous la liste : crée un dossier ou un sous-dossier.
+"Classer", au-dessus d'un message : le range dans un dossier, ou range d'un coup tous les
+messages de son expéditeur dans un dossier à son nom.
+Clic droit sur un message : répondre, transférer, classer, supprimer…
+Lire            Ouvrir un message le marque comme lu. Les images distantes sont bloquées : les afficher
+                préviendrait l'expéditeur. "Voir l'original" ouvre la mise en page complète
+                dans ton navigateur.
+Gérer           Répondre, transférer, déplacer, suivre, supprimer. Ctrl ou Maj pour en choisir plusieurs.
+                "Annuler", en bas, remet les derniers messages déplacés à leur place.
+                "Supprimer" met à la corbeille. Depuis la corbeille, c'est définitif.
+Écrire          Cc et Cci (copie cachée), pièces jointes jusqu'à 25 Mo, brouillons.
+                Le message part dès que tu cliques sur "Envoyer" : il ne s'annule pas.
+Signatures      Crée-en plusieurs, et choisis celle qui s'ajoute à chaque nouveau message.
+
+
+ESPACE NETTOYAGE
+----------------
+Analyse         Lit tous les dossiers, sans marquer comme lu. Seuls les messages des
+                expéditeurs que tu as bloqués partent tout seuls à la corbeille.
+                "Nettoyer" range les cas sûrs, puis montre les cas à trancher.
+Tri             Chaque message est dans un seul des trois filtres :
+                - À jeter : pubs, codes expirés et arnaques reconnus avec certitude.
+                - À vérifier : cas incertains, et messages utiles perdus. Rien n'est coché.
+                - À garder : le reste, dont tes achats.
+                Vue Expéditeurs : "Garder" retient aussi l'expéditeur dans tes règles,
+                "Jeter" coche ses messages, "Se désabonner" arrête les prochains.
+                "Dossier…", dans À garder, range tous ses messages dans un dossier à son nom.
+                Vue Messages : le détail, message par message.
+                La case tout en haut à gauche sélectionne toute la liste affichée.
+                Cocher = jeter. Dans l'onglet Corbeille, cocher = remettre en réception.
+                Rien ne bouge avant "Ranger".
+                Si tu corriges deux fois le même expéditeur, une règle t'est proposée.
+Corbeille       Ce qui a été jeté. "Vider la corbeille" l'efface pour de bon.
+                Les messages utiles sont d'abord mis à l'abri, dans un dossier
+                "Clear Mail - Utiles" de ta boîte. "Tout effacer" les supprime aussi.
+Désabonnement   Envoie la demande officielle à chaque expéditeur que tu coches. Rien n'est coché d'avance.
+                "Bloquer" ne touche que l'expéditeur de la ligne.
+                Si une liste refuse : "Ouvrir la page" (désabonnement ou réglages du site), ou "Bloquer" en dernier recours
+                (ses messages iront tout seuls à la corbeille à chaque analyse, annulable dans Historique).
+                Onglet Suivi : montre les listes qui t'écrivent encore 10 jours après, à bloquer.
+                Jamais aux arnaques : cela confirmerait que ton adresse est active.
+Règles          Onglet de Paramètres. "Toujours classer cet expéditeur ainsi".
+                Des conseils adaptés à ta boîte s'affichent après une analyse.
+Historique      Annule un rangement.
+Paramètres      Compte utilisé, période proposée, analyse à l'ouverture, taille du texte,
+                vue de la page Tri. "Réglages avancés" : copie de tes règles, effacement de la
+                mémoire d'analyse. Onglets Règles et Comptes, en haut.
+                Nettoyage automatique : un passage par jour, même logiciel fermé, si ta session
+                est ouverte. Il range seulement les cas sûrs du dernier mois.
+                PC éteint à l'heure prévue : le passage se fait au retour.
+
+Rien n'est effacé pour de bon, sauf si tu cliques toi-même sur
+« Vider la corbeille » (onglet Corbeille) ou « Effacer » (espace Courrier). Attention, ton fournisseur vide la corbeille
+tout seul, souvent après 30 jours : passé ce délai, plus d'annulation possible.
+
+Le classement n'est pas infaillible. Parcours la liste avant de ranger,
+surtout la première fois.
+
+
+TES DONNÉES
+-----------
+Tout reste sur ce PC, dans le dossier "Donnees". Rien n'est envoyé ailleurs, sauf les mails que tu écris.
+Pour aller plus vite, Clear Mail retient l'expéditeur, l'objet, la date et le lien de
+désabonnement des messages déjà lus, mais jamais leur texte.
+Cette mémoire est chiffrée elle aussi, et effacée si tu retires le compte.
+Le mot de passe est chiffré par Windows : il n'est lisible que par ta session, sur ce PC.
+
+
+DÉPLACER OU SUPPRIMER LE LOGICIEL
+---------------------------------
+Déplacé : ouvre-le une fois, le passage quotidien suit le nouvel emplacement.
+Avant de le supprimer : coupe d'abord "Nettoyer chaque jour".
+
+
+RECONSTRUIRE LE LOGICIEL
+------------------------
+Le code est sur la page GitHub du projet.
+source\construire.ps1            recrée Clear Mail.exe
+source\construire.ps1 -Tests     lance aussi les tests
+
+
+© 2026 GabiWare. Tous droits réservés.

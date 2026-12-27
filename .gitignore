@@ -1,0 +1,5 @@
+# Compte, regles et historique : donnees personnelles, jamais en ligne
+Donnees/
+# Le logiciel se telecharge dans les versions publiees
+*.exe
+*.zip
