@@ -10,7 +10,8 @@ Pour découvrir sans risque : "Essayer avec une boîte fictive".
 
 CONNECTER UN COMPTE
 -------------------
-Paramètres, onglet Comptes : entre ton adresse, le reste se remplit tout seul.
+Paramètres, "Gérer mes comptes" : entre ton adresse, le reste se remplit tout seul.
+Pour déconnecter un compte : la liste, en bas de la même page.
 
 Gmail, iCloud, Yahoo, AOL
   Il faut un "mot de passe d'application". Le bouton t'emmène sur la bonne page.
@@ -27,7 +28,7 @@ Orange, Free, SFR, La Poste, Bouygues, GMX
 Outlook, Hotmail, Live
   1. Ouvre "Outlook (classic)" depuis le menu Démarrer et ajoute ton adresse.
      Le nouveau "Outlook" tout court ne permet pas ce lien.
-  2. Dans Clear Mail, Paramètres, onglet Comptes : "Utiliser Outlook de ce PC".
+  2. Dans Clear Mail, page "Ajouter un compte" : "Utiliser Outlook de ce PC".
   Aucun mot de passe à donner. Outlook doit rester installé.
   Outlook ne garde parfois que les mails récents sur le PC. Pour nettoyer toute la boîte :
   Fichier > Paramètres du compte > ton compte > Modifier > durée sur "Tout".
@@ -63,12 +64,17 @@ Gérer           Répondre, transférer, déplacer, suivre, supprimer. Ctrl ou M
 Écrire          Cc et Cci (copie cachée), pièces jointes jusqu'à 25 Mo, brouillons.
                 Le message part dès que tu cliques sur "Envoyer" : il ne s'annule pas.
 Signatures      Crée-en plusieurs, et choisis celle qui s'ajoute à chaque nouveau message.
+                Image et taille du texte réglables.
+Antivirus       "Mention antivirus" fait vérifier le message par l'antivirus de Windows avant l'envoi,
+                et l'indique à ton destinataire si rien n'est trouvé.
 
 
 ESPACE NETTOYAGE
 ----------------
 Analyse         Lit tous les dossiers, sans marquer comme lu. Seuls les messages des
-                expéditeurs que tu as bloqués partent tout seuls à la corbeille.
+                expéditeurs bloqués et des listes que tu viens de quitter partent
+                tout seuls à la corbeille.
+                Chaque famille porte un indice de fiabilité : un repère, pas une garantie.
                 "Nettoyer" range les cas sûrs, puis montre les cas à trancher.
 Tri             Chaque message est dans un seul des trois filtres :
                 - À jeter : pubs, codes expirés et arnaques reconnus avec certitude.
@@ -77,6 +83,9 @@ Tri             Chaque message est dans un seul des trois filtres :
                 Vue Expéditeurs : "Garder" retient aussi l'expéditeur dans tes règles,
                 "Jeter" coche ses messages, "Se désabonner" arrête les prochains.
                 "Dossier…", dans À garder, range tous ses messages dans un dossier à son nom.
+                Un clic sur une ligne montre ses messages et leur texte, sans les marquer comme lus.
+                Coche verte : expéditeur vérifié. Triangle rouge : faux probable.
+                "Bloquer", en bas, ne vise que les expéditeurs cochés.
                 Vue Messages : le détail, message par message.
                 La case tout en haut à gauche sélectionne toute la liste affichée.
                 Cocher = jeter. Dans l'onglet Corbeille, cocher = remettre en réception.
@@ -86,17 +95,21 @@ Corbeille       Ce qui a été jeté. "Vider la corbeille" l'efface pour de bon.
                 Les messages utiles sont d'abord mis à l'abri, dans un dossier
                 "Clear Mail - Utiles" de ta boîte. "Tout effacer" les supprime aussi.
 Désabonnement   Envoie la demande officielle à chaque expéditeur que tu coches. Rien n'est coché d'avance.
-                "Bloquer" ne touche que l'expéditeur de la ligne.
+                "Bloquer", sur une ligne, ne touche que cet expéditeur. En bas, il bloque les lignes cochées.
                 Si une liste refuse : "Ouvrir la page" (désabonnement ou réglages du site), ou "Bloquer" en dernier recours
                 (ses messages iront tout seuls à la corbeille à chaque analyse, annulable dans Historique).
-                Onglet Suivi : montre les listes qui t'écrivent encore 10 jours après, à bloquer.
+                Onglet Historique : les listes quittées depuis moins de 7 jours. Si l'une écrit encore ensuite,
+                elle est bloquée toute seule, sauf si elle t'envoie aussi des messages utiles.
                 Jamais aux arnaques : cela confirmerait que ton adresse est active.
 Règles          Onglet de Paramètres. "Toujours classer cet expéditeur ainsi".
                 Des conseils adaptés à ta boîte s'affichent après une analyse.
 Historique      Annule un rangement.
 Paramètres      Compte utilisé, période proposée, analyse à l'ouverture, taille du texte,
                 vue de la page Tri. "Réglages avancés" : copie de tes règles, effacement de la
-                mémoire d'analyse. Onglets Règles et Comptes, en haut.
+                mémoire d'analyse. Onglet Règles, en haut.
+                Mises à jour : cherchées sur GitHub à chaque ouverture, installées avec ton accord.
+                "Rapport" : en cas de souci, crée sur le Bureau un fichier à transmettre, sans tes
+                adresses ni tes mails. Si le logiciel ne s'ouvre plus : Donnees\journal.txt.
                 Nettoyage automatique : un passage par jour, même logiciel fermé, si ta session
                 est ouverte. Il range seulement les cas sûrs du dernier mois.
                 PC éteint à l'heure prévue : le passage se fait au retour.
@@ -111,7 +124,9 @@ surtout la première fois.
 
 TES DONNÉES
 -----------
-Tout reste sur ce PC, dans le dossier "Donnees". Rien n'est envoyé ailleurs, sauf les mails que tu écris.
+Tout reste sur ce PC, dans le dossier "Donnees". Rien n'est envoyé ailleurs, sauf les mails que tu écris
+et les désabonnements que tu demandes. Clear Mail contacte aussi GitHub (mises à jour) et le site des
+marques vérifiées (logos), sans rien transmettre sur toi. Les deux se coupent dans Paramètres.
 Pour aller plus vite, Clear Mail retient l'expéditeur, l'objet, la date et le lien de
 désabonnement des messages déjà lus, mais jamais leur texte.
 Cette mémoire est chiffrée elle aussi, et effacée si tu retires le compte.
