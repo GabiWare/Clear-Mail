@@ -195,10 +195,10 @@ static class Tests
                 Check("apercu" + mode, Engine.ReadPreview(a, r.Items.Single(i => i.Subject == "Photos du week-end")).Contains("imprimer"));
 
                 // Desabonnement
-                Check("rien de coche d'avance" + mode, r.Subscriptions.All(s => !s.Selected)); foreach (var s in r.Subscriptions) s.Selected = true; foreach (var s in r.Subscriptions.Where(s => s.Selected)) Engine.Unsubscribe(a, s).Wait();
+                Check("rien de coche d'avance" + mode, r.Subscriptions.All(s => !s.Selected)); foreach (var s in r.Subscriptions) s.Selected = true; foreach (var s in r.Subscriptions.Where(s => s.Selected && !s.IsWeb)) Engine.Unsubscribe(a, s).Wait();
                 Check("POST un clic" + mode, srv.Posts.Count == 3 && srv.Posts.All(p => p.StartsWith("POST /u/") && p.EndsWith("List-Unsubscribe=One-Click")), string.Join(";", srv.Posts));
                 Eq("mails de desabo" + mode, srv.Mails.Count, 2);
-                Check("web jamais automatique" + mode, r.Subscriptions.Single(s => s.IsWeb).Selected == false);
+                Check("web jamais automatique" + mode, r.Subscriptions.Where(s => s.IsWeb).All(s => !s.Done));
 
                 // Application puis annulation
                 var chosen = r.Items.Where(i => i.Selected).ToList();
@@ -284,7 +284,7 @@ static class Tests
         using (var srv = new DemoServer())
         {
             var a = srv.Account(); var st = new Store(null); srv.Add("INBOX", "Zik", "mail@zik.example", "Offres -20 %", 1, "", "", "<a href=\"https://zik.example/u\">Se désabonner</a>", "pass", "text/html"); srv.Add("INBOX", "Louche", "mail@louche.example", "Offres -20 %", 1, "", "", "<a href=\"https://louche.example/u\">Se désabonner</a>", "fail", "text/html");
-            var r = Scan(a, st); var z = r.Subscriptions.Single(x => x.Email == "mail@zik.example"); Check("liste sans lien officiel", z.Method == UnsubMethod.InMail && z.CanOpen && z.CanBlock && !z.Selected && !z.CanSelect); Eq("lien retrouve", Engine.FindUnsubLink(a, z.Samples), "https://zik.example/u"); Check("non authentifie exclu", r.Subscriptions.All(x => x.Email != "mail@louche.example"));
+            var r = Scan(a, st); var z = r.Subscriptions.Single(x => x.Email == "mail@zik.example"); Check("liste sans lien officiel", z.Method == UnsubMethod.InMail && z.CanOpen && z.CanBlock && !z.Selected && z.CanSelect); Eq("lien retrouve", Engine.FindUnsubLink(a, z.Samples), "https://zik.example/u"); Check("non authentifie exclu", r.Subscriptions.All(x => x.Email != "mail@louche.example"));
             st.SetRule("mail@zik.example", Category.Promo); r = Scan(a, st); z = r.Subscriptions.Single(x => x.Email == "mail@zik.example"); Check("bloque", z.Blocked && !z.CanBlock && r.Items.Single(i => i.From.Email == z.Email).Selected);
             int before = srv.Mails.Count; var f = new Subscription { Email = "x@y.example", Method = UnsubMethod.OneClick, Target = "http://localhost:1/u", MailTarget = "mailto:stop@y.example" }; Check("site en panne : demande par mail", Engine.Unsubscribe(a, f).Result && srv.Mails.Count == before + 1);
             f.MailTarget = null; bool ko = false; try { Engine.Unsubscribe(a, f).GetAwaiter().GetResult(); } catch (MailException) { ko = true; } Check("site en panne sans mail : signale", ko);
@@ -315,6 +315,45 @@ static class Tests
             r = Scan(a, st); Check("annulable apres analyse", j.CanUndo && j.Moves.Sum(m => m.Left) == 5);
             Engine.EmptyTrash(a, r, r.Items.Where(i => i.Folder.Role == FolderRole.Trash).ToList(), st, new P<double>(), CancellationToken.None); Check("corbeille videe : plus d'annulation proposee", !j.CanUndo && j.State == "Corbeille vidée");
             var js = new System.Web.Script.Serialization.JavaScriptSerializer(); Check("relu apres redemarrage", !js.Deserialize<Store.Data>(js.Serialize(st.D)).History.Last().CanUndo);
+        }
+        using (var srv = new DemoServer())
+        {
+            // 2.0 : blocage automatique apres 7 jours, menage apres un desabonnement
+            var a = srv.Account(); var now = DateTime.UtcNow; Action<string, string, int> ad = (m, t, d) => srv.Add("INBOX", m.Split('@')[0], m, t, d, "List-Unsubscribe: <https://x.example/u>\r\nPrecedence: bulk");
+            ad("tetu@liste.example", "Soldes : -50 % sur tout", 1); ad("mixte@liste.example", "Soldes : -50 % sur tout", 1); srv.Add("INBOX", "mixte", "mixte@liste.example", "Votre facture", 2); ad("frais@liste.example", "Soldes : -50 % sur tout", 2); srv.Add("INBOX", "frais", "info@liste.example", "Votre désabonnement est confirmé", 2); srv.Add("INBOX", "ami", "ami@autre.example", "Je me suis désabonné du journal", 1);
+            var st = new Store(null); st.D.Unsubscribed["Tetu@Liste.example"] = now.AddDays(-9); st.D.Unsubscribed["mixte@liste.example"] = now.AddDays(-9); st.D.Unsubscribed["frais@liste.example"] = now.AddDays(-4); Check("adresse : majuscules sans effet", st.D.Unsubscribed.ContainsKey("tetu@liste.example"));
+            var r = Scan(a, st); var sweep = r.Items.Where(i => Leftover.Sweep(i, st.D)).Select(i => i.From.Email).OrderBy(x => x).ToList(); Eq("menage : confirmation et dernier envoi seulement", string.Join("|", sweep), "frais@liste.example|info@liste.example");
+            var l = Engine.BlockLate(r, st, a); Eq("bloque apres 7 jours, sauf adresse mixte", string.Join("|", l.Select(f => f.Email.ToLower())), "tetu@liste.example"); Check("regle et messages a jeter", st.D.Rules.Single().Pattern == "tetu@liste.example" && r.Items.Single(i => i.From.Email == "tetu@liste.example").Verdict.ByRule && st.D.History.Any(h => h.Kind == "blocage"));
+            Eq("une seule fois", Engine.BlockLate(r, st, a).Count, 0); var js = new System.Web.Script.Serialization.JavaScriptSerializer(); var back = js.Deserialize<Store.Data>(js.Serialize(st.D)); Check("relu : mixte et desabonnes", back.Mixed.Contains("mixte@liste.example") && back.Unsubscribed.ContainsKey("TETU@liste.example") && back.Prefs.Quiet && back.Prefs.Updates);
+
+            // Expediteurs et fiabilite
+            var fake = r.Items.First(i => i.Category == Category.Phishing); Eq("faux expediteur", Look.Judge(fake), Genuine.Fake); Check("vrai expediteur", r.Items.Any(i => Look.Judge(i) == Genuine.Real) && r.Items.Where(i => Look.Judge(i) == Genuine.Real).All(i => i.Auto.AuthPass)); Look.Learn(r); Eq("reconnu dans le courrier", Look.Recall(fake.MessageId), fake.MessageId.Length > 0 ? Genuine.Fake : Genuine.Unknown);
+            var by = r.Whole.ToLookup(i => i.From.Email, i => i.Category, StringComparer.OrdinalIgnoreCase); foreach (var g in r.Items.GroupBy(i => i.Category)) { int n = Trust.Family(g, by); Check("fiabilite " + g.Key, n >= 20 && n <= 99 && (g.Key != Category.Doubt || n < 60), n.ToString()); }
+        }
+        {
+            // Mises a jour
+            var h64 = new string('a', 64); var day = new DateTime(2026, 12, 27, 10, 5, 0); Func<string, string, string, string> js = (tag, url, dig) => "{\"tag_name\":\"" + tag + "\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"Clear-Mail.zip\",\"digest\":\"" + dig + "\",\"browser_download_url\":\"" + url + "\"}]}"; const string good = "https://github.com/GabiWare/Clear-Mail/releases/download/v2.1/Clear-Mail.zip"; var v2 = new Version(2, 0, 0, 0);
+            var rel = Updater.Parse(js("v2.1", good, "sha256:" + h64), v2); Check("version plus recente", rel != null && rel.Version == new Version(2, 1) && rel.Url == good); Check("meme version ou plus ancienne", Updater.Parse(js("v2.0", good, "sha256:" + h64), v2) == null && Updater.Parse(js("v1.7.1", good, "sha256:" + h64), v2) == null);
+            Check("autre site ou sans empreinte refuse", Updater.Parse(js("v2.1", "https://github.com/pirate/x/releases/download/v2.1/Clear-Mail.zip", "sha256:" + h64), v2) == null && Updater.Parse(js("v2.1", good, ""), v2) == null);
+            var dir = Path.Combine(Path.GetTempPath(), "clearmail-t" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir); var exe = Path.Combine(dir, "Clear Mail.exe"); File.WriteAllText(exe, "ancien"); Directory.CreateDirectory(Path.Combine(dir, "Donnees")); File.WriteAllText(Path.Combine(dir, "Donnees", "reglages.json"), "moi");
+            byte[] zip; using (var m = new MemoryStream()) { using (var z = new System.IO.Compression.ZipArchive(m, System.IO.Compression.ZipArchiveMode.Create, true)) foreach (var n in new[] { "Clear Mail/Clear Mail.exe", "Clear Mail/LISEZ-MOI.txt", "Clear Mail/Donnees/reglages.json", "Clear Mail/autre.txt" }) using (var w = new StreamWriter(z.CreateEntry(n).Open())) w.Write("nouveau"); zip = m.ToArray(); }
+            string sum; using (var sha = System.Security.Cryptography.SHA256.Create()) sum = BitConverter.ToString(sha.ComputeHash(zip)).Replace("-", "");
+            Check("fichier modifie : refuse", Throws(() => Updater.Install(zip, h64, exe)) && File.ReadAllText(exe) == "ancien"); Updater.Install(zip, sum, exe); Check("installe, donnees intactes", File.ReadAllText(exe) == "nouveau" && File.ReadAllText(Path.Combine(dir, "Donnees", "reglages.json")) == "moi" && Directory.GetFiles(dir).Length == 3); Updater.Tidy(exe); Check("ancienne version retiree", Directory.GetFiles(dir).Length == 2); Directory.Delete(dir, true);
+
+            // Rapport : aucune donnee personnelle, erreurs lisibles
+            Eq("masque", Log.Mask("Serveur : a.b@perso.fr refuse « Ma banque » \"INBOX/Secret\" https://x.example/u?id=9 mailto:z@y.fr"), "Serveur : ‹adresse› refuse «…» «…» ‹lien› ‹lien›"); Check("dossier utilisateur masque", !Log.Mask(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + "\\x").Contains(Environment.UserName));
+            using (var srv = new DemoServer())
+            {
+                var a = srv.Account(); var st = new Store(null); st.D.Accounts.Add(new Account { Email = "jean@dupont-sarl.fr", DisplayName = "Jean Martin", ImapHost = "imap.dupont-sarl.fr", Secret = "MOTSECRET" }); st.SetRule("@boutique.example", Category.Promo); var r = Scan(a, st); foreach (var i in r.Items) Plan.Adopt(i);
+                Engine.Apply(a, r, r.Items.Where(i => i.Selected).Take(3).ToList(), st, new P<double>(), CancellationToken.None); Log.Hide(st.D.Accounts); try { throw new MailException("Refus de jean@dupont-sarl.fr", new InvalidOperationException("cause interne")); } catch (MailException e) { Log.Error("Essai", e); }
+                var t = Report.Build(st.D, null, r, null); var leak = r.Items.SelectMany(i => new[] { i.From.Email, i.Subject, i.From.Name }).Concat(new[] { "dupont", "Jean", "MOTSECRET", "boutique.example", Environment.UserName }).Where(w => w.Length > 5 && t.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0).ToList(); Check("rapport : rien de personnel", leak.Count == 0, string.Join(" | ", leak.Take(5)));
+                Check("rapport : utile", t.Contains("ERREUR  Essai") && t.Contains("cause interne") && t.Contains("tri, 3 messages") && t.Contains("Règles") && t.Contains("Messages"), t);
+            }
+            var lf = Path.Combine(Path.GetTempPath(), "clearmail-j" + Guid.NewGuid().ToString("N") + ".txt"); File.WriteAllText(lf, string.Concat(Enumerable.Repeat("ligne ancienne é\r\n", 20000))); Log.FilePath = lf; Log.Note("derniere"); Log.FilePath = null; Check("journal limite en taille", new FileInfo(lf).Length < 160 * 1024 && File.ReadAllText(lf).StartsWith("ligne") && File.ReadAllText(lf).TrimEnd().EndsWith("derniere")); File.Delete(lf);
+
+            // Antivirus et images
+            string why; if (Shield.Tool != null) Eq("message sain", Shield.Run("<p>Bonjour</p>", new[] { new Attachment { Name = "note.txt", Data = new byte[] { 65, 66 } } }, out why), Checkup.Clean); Eq("piece d'origine non verifiable", Shield.Run("", new[] { new Attachment { Name = "x" } }, out why), Checkup.Unavailable); Check("mention", Shield.Seal(2, day).Contains("2 pièces jointes analysés") && Shield.Seal(0, day).Contains("Message analysé par"));
+            var o = new Outgoing { Html = "<p>a</p><img src=\"data:image/png;base64,AQID\" width=\"80\" alt=\"\"><img src=\"data:image/png;base64,AQID\">" }; Courier.Embed(o); Check("image jointe une seule fois", o.Files.Count == 1 && o.Files[0].Inline && o.Files[0].Data.Length == 3 && !o.Html.Contains("data:") && System.Text.RegularExpressions.Regex.Matches(o.Html, "cid:" + o.Files[0].Cid).Count == 2);
         }
         using (var srv = new DemoServer())
         {
